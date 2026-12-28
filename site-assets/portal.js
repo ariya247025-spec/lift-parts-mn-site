@@ -9,12 +9,11 @@ const cartCount = () => cart.reduce((s, i) => s + i.qty, 0), cartTotal = () => c
 
 const menu = [['home', '🏠', 'Нүүр'], ['profile', '👤', 'Миний мэдээлэл'], ['catalog', '🧰', 'Сэлбэг худалдан авах'], ['reserve', '📦', 'Сэлбэгийн нөөц'], ['emergency', '🚨', 'Яаралтай засвар'], ['diagnosis', '🔎', 'Алдааны код оношлогоо'], ['consult', '💬', 'Инженерийн зөвлөгөө'], ['contract', '📄', 'Гэрээ байгуулах'], ['receipt', '🧾', 'Төлбөрийн баримт'], ['orders', '🚚', 'Миний захиалга']]
 const open = ['home', 'catalog', 'diagnosis', 'login']
-const guestMenu = ['home', 'catalog', 'emergency', 'diagnosis', 'consult']
 const phoneFmt = p => `${p.slice(0, 3)} ${p.slice(4)}`
 
 function go(page, arg = null) {
   const hash = '#' + page + (arg ? '/' + arg : '')
-  if (location.hash === hash) render(true); else location.hash = hash
+  if (location.hash === hash) route(); else location.hash = hash
 }
 function route() { const [p, a] = location.hash.slice(1).split('/'); state.page = p || 'home'; state.arg = a || null; render(true) }
 
@@ -208,7 +207,7 @@ const acts = {
 function drawNav() {
   const u = state.user, item = ([id, ic, t]) => `<button class="nav ${state.page === id ? 'on' : ''}" ${state.page === id ? 'aria-current="page"' : ''} data-page="${id}">${ic} ${t}</button>`
   if (u && u.role !== 'customer') $('#nav').innerHTML = `<div class="group">${u.role === 'admin' ? 'Админ удирдлага' : 'Инженерийн ажил'}</div>` + staffMenu[u.role].map(item).join('') + '<button class="nav" data-act="logout">🚪 Гарах</button>'
-  else $('#nav').innerHTML = '<div class="group">Үндсэн цэс</div>' + menu.filter(([id]) => u || guestMenu.includes(id)).map(item).join('') + (cart.length ? `<button class="nav ${state.page === 'cart' ? 'on' : ''}" data-page="cart">🛒 Сагс <span class="badge">${cartCount()}</span></button>` : '')
+  else $('#nav').innerHTML = '<div class="group">Үндсэн цэс</div>' + menu.map(item).join('') + (cart.length ? `<button class="nav ${state.page === 'cart' ? 'on' : ''}" data-page="cart">🛒 Сагс <span class="badge">${cartCount()}</span></button>` : '')
   $('#loginEntry').textContent = !u ? 'Нэвтрэх' : u.role === 'customer' ? 'Миний мэдээлэл' : u.name || (u.role === 'admin' ? 'Админ' : 'Инженер')
 }
 let turn = 0

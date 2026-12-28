@@ -94,11 +94,12 @@ window.print = () => say('Урьдчилсан хувилбарт хэвлэхг
 const bar = document.querySelector('#who')
 bar.onclick = e => {
   const b = e.target.closest('button'); if (!b) return
-  cookie = users[b.dataset.as] || ''
+  cookie = users[b.dataset.as]
   bar.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b))
   history.replaceState(null, '', { admin: '#overview', engineer: '#jobs' }[b.dataset.as] || '#home')
   document.querySelector('#reboot').click()
 }
 document.querySelector('#boot')?.remove()
+cookie = users.customer // нэвтэрсэн жишээ харилцагчаар эхэлнэ
 await import('./portal.js')
 bar.hidden = false
