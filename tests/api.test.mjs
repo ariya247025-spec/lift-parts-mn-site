@@ -1,0 +1,142 @@
+// Бодит workerd + локал D1/R2 дээр бүх үндсэн урсгалыг шалгана (түр хавтас ашиглана).
+import test, { after, before } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const PORT = 8799, B = `http://localhost:${PORT}`, dir = mkdtempSync(join(tmpdir(), 'lp-')), W = 'node_modules/wrangler/bin/wrangler.js'
+let srv
+before(async () => {
+  const d1 = (...a) => execFileSync('node', [W, 'd1', ...a, '--local', '--persist-to', dir], { stdio: 'pipe' })
+  d1('migrations', 'apply', 'DB'); d1('execute', 'DB', '--file', 'seed/demo.sql')
+  srv = spawn('node', [W, 'dev', '--port', PORT, '--inspector-port', '9331', '--persist-to', dir, '--var', 'DEMO_MODE:true', '--var', 'ADMIN_PHONES:99000001', '--var', 'ADMIN_KEY:legacy-test'], { stdio: 'ignore' })
+  for (let i = 0; i < 100; i++) { try { if ((await fetch(B + '/api/config')).ok) return } catch { /* асаж байна */ } await new Promise(r => setTimeout(r, 300)) }
+  throw new Error('Сервер ассангүй')
+}, { timeout: 60000 })
+after(() => { srv?.kill(); rmSync(dir, { recursive: true, force: true }) })
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+function client(cookie = '') {
+  const c = async (method, path, body, headers = {}) => {
+    const r = await fetch(B + '/api' + path, { method, headers: { ...(cookie && { cookie }), ...headers }, body: body instanceof Buffer ? body : body && JSON.stringify(body) })
+    if (r.headers.get('set-cookie')) cookie = r.headers.get('set-cookie').split(';')[0]
+    return { status: r.status, data: await r.json().catch(() => null) }
+  }
+  c.ok = async (...a) => { const r = await c(...a); assert.equal(r.status, 200, `${a[0]} ${a[1]}: ${JSON.stringify(r.data)}`); return r.data }
+  c.login = async phone => { const o = await c.ok('POST', '/otp', { phone }); await c.ok('POST', '/login', { phone, code: o.demo_code }); return c }
+  c.file = async () => (await c.ok('POST', '/files?name=a.png', PNG)).id
+  return c
+}
+const cust = client(), other = client(), admin = client(), eng = client()
+const payFor = async (kind, ref_id) => { const p = await cust.ok('POST', '/payments', { kind, ref_id }); assert.equal((await cust.ok('POST', `/payments/${p.id}/demo`, {})).status, 'paid'); return p }
+
+test('нэвтрэлт ба эрх', async () => {
+  assert.equal((await client()('GET', '/lifts')).status, 401)
+  await client().ok('POST', '/otp', { phone: '99112233' })
+  const bad = client(); for (let i = 0; i < 5; i++) assert.equal((await bad('POST', '/login', { phone: '99112233', code: '000000' })).status, 401)
+  await cust.login('+976 9911 2233'); await other.login('99445566'); await admin.login('99000001')
+  for (const p of ['/admin/overview', '/admin/stock', '/admin/sales', '/admin/reserves', '/engineer/jobs']) assert.ok([401, 403].includes((await cust('GET', p)).status), p)
+  assert.equal((await admin.ok('GET', '/me')).user.role, 'admin')
+  assert.equal((await cust('PUT', '/profile', { ctype: 'individual', name: 'x' }, { origin: 'https://evil.example' })).status, 403)
+  await admin.ok('POST', '/admin/staff', { phone: '99000002', name: 'Инженер', cert_level: 'professional' })
+  assert.equal((await admin('POST', '/admin/staff', { phone: '99112233', name: 'x', cert_level: 'none' })).status, 409)
+  await eng.login('99000002')
+  assert.equal((await eng('GET', '/admin/overview')).status, 403)
+})
+test('профайл, лифт, бонус нэг удаа', async () => {
+  assert.ok((await cust('PUT', '/profile', { ctype: 'organization', name: 'Бат' })).data.fields.regno)
+  await cust.ok('PUT', '/profile', { ctype: 'organization', name: 'Бат', org: 'Тест СӨХ', regno: '1234567' })
+  const f = await cust.file(), full = { name: 'L1', address: 'СБД', brand: 'Monarch', model: 'NICE3000', rope_diameter: '10', rope_length: '80', cabinet_file: f, door_file: f, cabin_file: f }
+  assert.equal((await other('GET', '/files/' + f)).status, 404)
+  assert.equal((await other('POST', '/lifts', full)).status, 422)
+  const part = await cust.ok('POST', '/lifts', { name: 'L1' }); assert.equal(part.missing.length, 8)
+  assert.equal((await cust('POST', `/lifts/${part.id}/submit`, {})).status, 422)
+  await cust.ok('PUT', '/lifts/' + part.id, full); const two = await cust.ok('POST', '/lifts', { ...full, name: 'L2' })
+  for (const id of [part.id, two.id]) { await cust.ok('POST', `/lifts/${id}/submit`, {}); await admin.ok('POST', '/admin/lifts/' + id, { approve: 'yes' }) }
+  assert.equal((await cust.ok('GET', '/me')).stats.bonus, 50000)
+  const many = await Promise.all(Array.from({ length: 10 }, (_, i) => cust('POST', '/lifts', { name: 'X' + i })))
+  assert.equal(many.filter(r => r.status === 200).length, 8)
+  assert.equal((await cust.ok('GET', '/lifts')).length, 10)
+})
+test('каталог, захиалга, давхардал', async () => {
+  const p = await cust.ok('GET', '/products'); assert.equal(p[0].id, 'demo-2')
+  const body = { address: 'СБД', items: [{ id: 'demo-4', qty: 2, price: 1 }] }, h = { 'idempotency-key': 'k1' }
+  const a = await cust.ok('POST', '/orders', body, h), b = await cust.ok('POST', '/orders', body, h)
+  assert.equal(a.id, b.id); assert.equal(a.total, 120000)
+  assert.equal((await cust('POST', '/orders', { address: 'x', items: [{ id: 'demo-5', qty: 1 }] })).status, 409)
+  assert.equal((await admin.ok('GET', '/admin/orders')).length, 0)
+  assert.equal((await admin.ok('GET', '/admin/sales')).unpaid.length, 1)
+  assert.equal((await other('POST', '/payments', { kind: 'order', ref_id: a.id })).status, 409)
+  const [x, y] = await Promise.all([1, 2].map(() => cust.ok('POST', '/payments', { kind: 'order', ref_id: a.id }))); assert.equal(x.id, y.id)
+  assert.equal((await other('POST', `/payments/${x.id}/demo`, {})).status, 404)
+  await payFor('order', a.id)
+  assert.equal((await cust('POST', '/payments', { kind: 'order', ref_id: a.id })).status, 409)
+  await admin.ok('POST', '/admin/orders/' + a.id, { status: 'shipping', delivery_note: 'Өнөөдөр' })
+  const o = (await cust.ok('GET', '/orders'))[0]; assert.equal(o.status, 'shipping'); assert.equal(o.items[0].qty, 2)
+})
+test('нөөц 50%', async () => {
+  const s = await cust.ok('POST', '/stock', { part: 'Ролик', description: 'Fuji', qty: 3, photos: [await cust.file()] })
+  assert.equal((await cust('POST', '/payments', { kind: 'stock', ref_id: s.id })).status, 409)
+  assert.equal((await admin.ok('GET', '/admin/stock')).demand[0].qty, 3)
+  assert.equal((await other.ok('GET', '/stock')).length, 0)
+  await admin.ok('POST', '/admin/stock/' + s.id, { action: 'quote', unit_price: 33333 })
+  assert.equal((await payFor('stock', s.id)).amount, 50000)
+  assert.equal((await cust.ok('GET', '/stock'))[0].status, 'reserved')
+})
+test('алдааны код', async () => {
+  assert.deepEqual((await client().ok('GET', '/diagnosis?brand=Monarch&code=E99')).results, [])
+  await admin.ok('POST', '/admin/faults', { brand: 'TestBrand', code: 'e 1', description: 'd', action: 'a', source: 'Туршилтын эх, х.1' })
+  assert.equal((await client().ok('GET', '/diagnosis?brand=testbrand%20X&code=E1')).results.length, 1)
+})
+test('яаралтай дуудлага бүтэн урсгал', async () => {
+  const e = await cust.ok('POST', '/emergencies', { brand: 'Fuji', description: 'Зогссон', address: 'СБД', lat: '47.91', lng: '106.91' })
+  assert.equal((await admin.ok('GET', '/admin/emergencies')).length, 0)
+  assert.equal((await payFor('emergency', e.id)).amount, 180000)
+  const [row] = await admin.ok('GET', '/admin/emergencies'), id = row.id, engineer_id = (await admin.ok('GET', '/admin/staff')).find(x => x.role === 'engineer').id
+  await admin.ok('POST', '/admin/emergencies/' + id, { action: 'confirm' }); await admin.ok('POST', '/admin/emergencies/' + id, { action: 'assign', engineer_id })
+  await eng.ok('POST', '/engineer/emergencies/' + id, { action: 'location', lat: 47.9, lng: 106.9, eta_minutes: 15 })
+  assert.equal((await admin.ok('GET', '/admin/emergencies'))[0].eta_minutes, 15)
+  assert.equal((await cust.ok('GET', '/emergencies'))[0].eng_lat, undefined)
+  await eng.ok('POST', '/engineer/emergencies/' + id, { action: 'arrive' })
+  assert.equal((await cust('POST', `/emergencies/${id}/rate`, { rating: 5 })).status, 409)
+  const f = await eng.file(); await eng.ok('POST', '/engineer/emergencies/' + id, { action: 'report', report: 'Зассан', files: [f] })
+  assert.equal((await cust('GET', '/files/' + f)).status, 200); assert.equal((await other('GET', '/files/' + f)).status, 404)
+  await admin.ok('POST', '/admin/emergencies/' + id, { action: 'final', final_total: 250000 })
+  await cust.ok('POST', `/emergencies/${id}/rate`, { rating: '5' })
+  assert.equal((await payFor('emergency_final', id)).amount, 70000)
+  const done = (await cust.ok('GET', '/emergencies'))[0]; assert.equal(done.status, 'closed'); assert.equal(done.final_paid, 1)
+})
+test('зөвлөгөө, чат', async () => {
+  await cust.ok('POST', '/messages', { text: 'Сайн уу' }); const [t] = await admin.ok('GET', '/admin/chats')
+  await admin.ok('POST', '/admin/chats/' + t.user_id, { text: 'Сайн' }); assert.equal((await cust.ok('GET', '/messages')).length, 2); assert.equal((await other.ok('GET', '/messages')).length, 0)
+  const c = await cust.ok('POST', '/consults', { type: 'handover', description: 'x' }), engineer_id = (await admin.ok('GET', '/admin/staff')).find(x => x.role === 'engineer').id
+  const s = await admin.ok('GET', '/admin/settings')
+  await admin.ok('PUT', '/admin/settings', { ...s, consult_min_level: 'consulting' }); assert.equal((await admin('POST', '/admin/consults/' + c.id, { engineer_id })).status, 422)
+  await admin.ok('PUT', '/admin/settings', { ...s, consult_min_level: 'professional' }); await admin.ok('POST', '/admin/consults/' + c.id, { engineer_id })
+  await eng.ok('POST', '/engineer/consults/' + c.id, { action: 'quote', hours: 1.5 })
+  assert.equal((await eng('POST', '/engineer/consults/' + c.id, { action: 'finish', conclusion: 'x' })).status, 409)
+  assert.equal((await payFor('consult', c.id)).amount, 187500)
+  await eng.ok('POST', '/engineer/consults/' + c.id, { action: 'finish', conclusion: 'Дүгнэлт' })
+})
+test('гэрээ, баримт', async () => {
+  const f = await cust.file(); assert.equal((await cust('POST', '/contract/sign', { signed_file: f })).status, 409)
+  await cust.ok('PUT', '/contract', { appoint_file: f, license_file: f, hoa_file: f, director_file: f })
+  assert.match((await cust.ok('GET', '/contract')).text, /Тест СӨХ/)
+  await cust.ok('POST', '/contract/sign', { signed_file: f }); const [c] = await admin.ok('GET', '/admin/contracts')
+  await admin.ok('POST', '/admin/contracts/' + c.user_id, { approve: 'yes' }); assert.equal((await cust.ok('GET', '/contract')).status, 'valid')
+  assert.equal((await cust('PUT', '/contract', { appoint_file: f })).status, 409)
+  const r = { regno: '1234567', paid_on: '2026-01-05', amount: '120000', txn: 'T1' }
+  await cust.ok('POST', '/receipts', r); assert.equal((await cust('POST', '/receipts', r)).status, 409)
+  const [x] = await admin.ok('GET', '/admin/receipts'); assert.equal((await admin('POST', '/admin/receipts/' + x.id, { action: 'issue', ebarimt_no: '1'.repeat(33) })).status, 409)
+  await admin.ok('POST', '/admin/receipts/' + x.id, { action: 'match' }); await admin.ok('POST', '/admin/receipts/' + x.id, { action: 'issue', ebarimt_no: '1'.repeat(33) })
+})
+test('хуучин API хэвээр', async () => {
+  const photo = 'data:image/png;base64,' + PNG.toString('base64'), g = client()
+  const r = await g('POST', '/reserves', { customer: 'Хуучин', phone: '99', lift: 'L', part: 'Ролик', qty: 1, photos: [photo, photo, photo] })
+  assert.equal(r.status, 201); assert.equal((await g('GET', '/admin/reserves')).status, 401)
+  const [x] = await g.ok('GET', '/admin/reserves', undefined, { 'x-admin-key': 'legacy-test' }); assert.equal(x.images.length, 3)
+  await g.ok('PATCH', '/admin/reserves/' + x.id, { status: 'Захиалахаар', stock: 2 }, { 'x-admin-key': 'legacy-test' })
+  assert.equal((await admin.ok('GET', '/admin/reserves'))[0].stock, 2)
+})
