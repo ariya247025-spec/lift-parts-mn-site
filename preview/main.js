@@ -89,7 +89,7 @@ const fix = () => document.querySelectorAll('img[src^="/api/files/"]').forEach(i
 new MutationObserver(fix).observe(document.body, { childList: true, subtree: true })
 document.addEventListener('click', e => {
   const a = e.target.closest('a[href^="/api/files/"]')
-  if (e.target.closest('a[href^="tel:"]')) { e.preventDefault(); return say(`Бодит сайтад ${__PHONE__} руу залгана.`) }
+  if (e.target.closest('a[href^="tel:"]')) { e.preventDefault(); return say(`Бодит сайтад ${e.target.closest('a').getAttribute('href').slice(4)} руу залгана.`) }
   if (e.target.closest('a[href$="registry-csv"]')) { e.preventDefault(); return say('Урьдчилсан хувилбарт татахгүй. Бодит сайтад ажиллана.') }
   if (!a) return
   e.preventDefault(); const id = a.getAttribute('href').slice(11)
