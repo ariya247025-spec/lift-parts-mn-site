@@ -3,7 +3,7 @@ import { build } from 'esbuild'
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 const out = 'dist-preview'
 rmSync(out, { recursive: true, force: true }); mkdirSync(out)
-await build({ entryPoints: ['preview/main.js'], bundle: true, format: 'esm', target: 'es2022', charset: 'utf8', outfile: out + '/preview.js', define: { __ASSETS__: '{}' }, external: ['./portal.js'], loader: { '.sql': 'text' }, plugins: [{
+await build({ entryPoints: ['preview/main.js'], bundle: true, format: 'esm', target: 'es2022', charset: 'utf8', outfile: out + '/preview.js', define: { __ASSETS__: '{}', __PHONE__: JSON.stringify(process.env.PREVIEW_PHONE || '70000000') }, external: ['./portal.js'], loader: { '.sql': 'text' }, plugins: [{
   name: 'worker-web', setup(b) { // Response, Headers-ийг зөвхөн worker/ дотор орлуулна
     b.onLoad({ filter: /[\\/]worker[\\/].*\.js$/ }, a => ({ contents: `import { Headers, Response } from '../preview/web.js'\n` + readFileSync(a.path, 'utf8'), loader: 'js' }))
   }

@@ -1,15 +1,18 @@
 import { $, api, bind, extras, pickBrand, pickPlace, pickType, box, bubbles, CONSULT, CONTRACT, CTYPE, date, E, EMERGENCY, field, fileLink, form, LIFT, list, locate, modal, money, note, ORDER, photos, pill, RECEIPT, sendFile, short, STOCK, toast, upload, visual } from './portal-ui.js'
 import { staffForms, staffMenu, staffPages } from './portal-staff.js'
 
-const state = { user: null, stats: null, cfg: {}, page: 'home', arg: null, next: null, prefill: {}, code: '' }
+const state = { user: null, stats: null, cfg: {}, page: 'home', arg: null, step: 0, next: null, prefill: {}, code: '' }
 let cart = []
 try { const c = JSON.parse(localStorage.getItem('lp-cart') || '[]'); if (Array.isArray(c)) cart = c } catch { /* эвдэрсэн сагсыг үл тооно */ }
 const saveCart = () => { try { localStorage.setItem('lp-cart', JSON.stringify(cart)) } catch { /* хувийн горим */ } }
 const cartCount = () => cart.reduce((s, i) => s + i.qty, 0), cartTotal = () => cart.reduce((s, i) => s + i.qty * i.price, 0)
 
-const menu = [['home', '🏠', 'Нүүр'], ['profile', '👤', 'Миний мэдээлэл'], ['catalog', '🧰', 'Сэлбэг худалдан авах'], ['reserve', '📦', 'Сэлбэгийн нөөц'], ['emergency', '🚨', 'Яаралтай засвар'], ['diagnosis', '🔎', 'Алдааны код оношлогоо'], ['consult', '💬', 'Инженерийн зөвлөгөө'], ['contract', '📄', 'Гэрээ байгуулах'], ['receipt', '🧾', 'Төлбөрийн баримт'], ['orders', '🚚', 'Миний захиалга'], ['rewards', '🎁', 'Урамшуулал']]
-const open = ['home', 'catalog', 'diagnosis', 'login']
-const phoneFmt = p => `${p.slice(0, 3)} ${p.slice(4)}`
+const menu = [['home', '🏠', 'Нүүр'], ['profile', '👤', 'Миний мэдээлэл'], ['catalog', '🧰', 'Сэлбэг худалдан авах'], ['reserve', '📷', 'Сэлбэгийн үнэ асуух'], ['emergency', '🚨', 'Яаралтай засвар'], ['diagnosis', '🔎', 'Алдааны код оношлогоо'], ['consult', '💬', 'Инженерийн зөвлөгөө'], ['contract', '📄', 'Гэрээ байгуулах'], ['receipt', '🧾', 'Төлбөрийн баримт'], ['orders', '🚚', 'Миний захиалга'], ['rewards', '🎁', 'Урамшуулал']]
+const tabs = [['home', '🏠', 'Нүүр'], ['catalog', '🧰', 'Сэлбэг'], ['orders', '🚚', 'Захиалга'], ['me', '👤', 'Би']]
+const tabOf = p => ({ home: 'home', login: '', catalog: 'catalog', cart: 'catalog', reserve: 'catalog', orders: 'orders', emergency: 'orders' })[p] ?? 'me'
+const open = ['home', 'catalog', 'diagnosis', 'login', 'me']
+const nextStep = x => x ? `<div class="next">👉 ${x}</div>` : ''
+const phoneFmt = p => `${p.slice(0, -4)} ${p.slice(-4)}`
 
 // ---- Нэргүй судалгаа: таб хаахад дугаар нь алга болно; хэрэглэгч унтрааж болно.
 let sid
@@ -25,7 +28,6 @@ function go(page, arg = null) {
 function route() { const [p, a] = location.hash.slice(1).split('/'); state.page = p || 'home'; state.arg = a || null; track('page', state.page); render(true) }
 
 // ---- Хуудсууд
-const service = (title, desc, btn, page) => `<article class="listitem"><div class="split"><div><h3>${title}</h3><p>${desc}</p></div><button class="small" data-page="${page}">${btn}</button></div></article>`
 const productCard = p => `<article class="product">${visual(p)}<div class="body">${p.why ? `<div>${pill([p.why, 'ok'])}</div>` : ''}<h3>${E(p.name)}</h3><div class="subtle">${E(p.description)}</div>${p.brands ? `<div class="subtle">Тохирох: ${E(p.brands)}</div>` : ''}<div class="price">${p.price ? money(p.price) : 'Үнийн санал'}</div>${p.price ? `<button class="small" data-act="add" data-id="${E(p.id)}" data-name="${E(p.name)}" data-price="${p.price}">Сагсанд нэмэх</button>` : `<button class="small secondary" data-act="ask" data-name="${E(p.name)}">Үнийн санал авах</button>`}</div></article>`
 const cartBar = () => cart.length ? `<div class="cartbar row"><strong>Сагс: ${cartCount()} ш · ${money(cartTotal())}</strong><button data-page="cart">Захиалах →</button></div>` : ''
 
@@ -33,19 +35,26 @@ const pages = {
   async home() {
     const u = state.user, s = state.stats, items = (await api('/products')).slice(0, 3)
     const head = u ? `<div class="cards"><div class="metric"><span>Бүртгэлтэй лифт</span><strong>${s.lifts} / 10</strong></div><div class="metric"><span>Бонусын үлдэгдэл</span><strong>${money(s.bonus)}</strong></div><div class="metric"><span>Идэвхтэй хүсэлт</span><strong>${s.active}</strong></div></div>${!s.approved ? `<section class="box"><div class="row"><div><h2>🎁 ${money(state.cfg.lift_bonus)} бонус авах</h2><p>Лифтээ бүрэн бүртгүүлж, админ баталгаажуулахад нэг удаа олгоно.</p></div><button data-page="profile">${s.lifts ? 'Бүртгэлээ гүйцээх' : 'Лифт бүртгүүлэх'}</button></div></section>` : ''}` : ''
-    return head + box('Танд хэрэгтэй үйлчилгээ', `<div class="grid2">${service('Яаралтай засварын дуудлага', money(state.cfg.emergency_deposit) + '-өөс эхэлнэ. Төлбөрийн дараа админ инженер хуваарилна.', 'Дуудлага өгөх', 'emergency')}${service('Сэлбэг худалдан авах', 'Каталогоос сонгоод QPay-ээр төлнө.', 'Каталог', 'catalog')}${service('Алдааны код оношлох', 'Баталгаажсан гарын авлагаас хайна. Нэвтрэх шаардлагагүй.', 'Код шалгах', 'diagnosis')}${service('Инженерийн зөвлөгөө', 'Төлбөргүй асуулт эсвэл цагийн тарифтай зөвлөгөө.', 'Зөвлөгөө авах', 'consult')}</div>`)
+    return head
       + (items.length ? box(items[0].why ? 'Танд санал болгох сэлбэг' : 'Сэлбэг', `<div class="catalog">${items.map(productCard).join('')}</div>${cartBar()}`, '<button class="secondary small" data-page="catalog">Бүгдийг үзэх</button>') : '')
-      + (u ? '' : box('Хэрхэн ажилладаг вэ', ['Утасны дугаараараа нэвтэрнэ', 'Сэлбэг, засвар, зөвлөгөөгөө сонгож төлнө', 'Явцыг “Миний захиалга” хэсгээс хянана'].map((t, i) => `<div class="step"><b>${i + 1}</b><div><strong>${t}</strong></div></div>`).join('')))
+      + `<section class="box"><div class="links"><button data-page="diagnosis">🔎 Алдааны код шалгах</button><button data-page="consult">💬 Инженерээс асуух</button></div></section>` + (u ? '' : box('Хэрхэн захиалах вэ', ['Сэлбэгээ сонгоно эсвэл зургийг нь илгээнэ', 'Утасны дугаараараа нэвтэрнэ', 'Төлөөд, хүргэлтээ “Захиалга” хэсгээс хянана'].map((t, i) => `<div class="step"><b>${i + 1}</b><div><strong>${t}</strong></div></div>`).join('')))
   },
   login() {
     const s = state.cfg, off = !s.sms && !s.demo
-    return `<section class="box" style="max-width:520px"><h2>Нэвтрэх</h2><p>Утасны дугаараа оруулаад мессежээр ирсэн OTP кодоор нэвтэрнэ.</p>${off ? note('SMS үйлчилгээ холбогдоогүй тул одоогоор нэвтрэх боломжгүй байна.') : s.sms ? '' : note('<b>ДЕМО ГОРИМ:</b> бодит SMS илгээхгүй. Код дэлгэц дээр гарна.')}
-    <form data-form="otp" novalidate>${field('Утасны дугаар', 'phone', { type: 'tel', ph: '+976 99XX XXXX', attrs: 'autocomplete="tel"', value: state.phone || '', req: true })}<div class="formmsg" role="alert"></div><button class="secondary" ${off ? 'disabled' : ''}>OTP код авах</button></form><div id="demoCode"></div>
-    ${form('login', field('SMS OTP код', 'code', { ph: '6 оронтой код', attrs: 'inputmode="numeric" autocomplete="one-time-code" maxlength="6"', req: true }), 'Нэвтрэх')}</section>`
+    return `<section class="box" style="max-width:520px"><h2>Нэвтрэх</h2>${off ? note('SMS үйлчилгээ холбогдоогүй тул одоогоор нэвтрэх боломжгүй байна.') : ''}
+    <form data-form="otp" novalidate><p>Утасны дугаараа бичнэ үү. Нууц үг хэрэггүй.</p>${field('Утасны дугаар', 'phone', { type: 'tel', ph: '9911 2233', attrs: 'autocomplete="tel" inputmode="tel"', value: state.phone || '', req: true })}<div class="formmsg" role="alert"></div><button ${off ? 'disabled' : ''}>Код авах</button></form>
+    <div id="codeStep" class="hide"><p id="sentTo"></p><div id="demoCode"></div>${form('login', field('Мессежээр ирсэн 6 оронтой код', 'code', { attrs: 'inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="font-size:28px;letter-spacing:8px;text-align:center"', req: true }), 'Нэвтрэх')}<button class="secondary" style="margin-top:10px" data-act="otherPhone">Дугаар солих / дахин код авах</button></div></section>`
+  },
+  me() {
+    const u = state.user, link = (p, t) => `<button data-page="${p}">${t}</button>`
+    return (u ? box(E(u.name || 'Миний хэсэг'), `<p>${E(phoneFmt(u.phone))} · Бонус: <b>${money(state.stats.bonus)}</b></p>`) : box('Нэвтрээгүй байна', '<p>Захиалга, лифтээ харахын тулд утасны дугаараараа нэвтэрнэ үү.</p><button data-page="login">Нэвтрэх</button>'))
+      + box('Миний', `<div class="links">${link('profile', '🛗 Мэдээлэл ба лифтүүд')}${link('reserve', '📷 Үнийн хүсэлтүүд')}${link('emergency', '🚨 Засварын дуудлага')}${link('rewards', '🎁 Урамшуулал')}</div>`)
+      + box('Үйлчилгээ', `<div class="links">${link('diagnosis', '🔎 Алдааны код шалгах')}${link('consult', '💬 Инженерээс асуух')}${link('contract', '📄 Гэрээ')}${link('receipt', '🧾 Төлбөрийн баримт')}</div>`) + (u ? '<button class="secondary" data-act="logout">Гарах</button>' : '')
   },
   async profile() {
     const u = state.user, lifts = await api('/lifts'), editing = state.arg === 'new' ? {} : lifts.find(l => l.id === state.arg)
     if (editing) return liftForm(editing)
+    state.step = 0
     return (await legacyBox()) + box('Миний мэдээлэл', form('profile', `<div class="grid2">${field('Харилцагчийн төрөл', 'ctype', { value: u.ctype, options: [['', 'Сонгоно уу'], ['individual', 'Хувь хүн'], ['professional', 'Лифтний мэргэжлийн ажилтан'], ['organization', 'СӨХ / холбоо / байгууллага']], req: true })}${field('Нэр', 'name', { value: u.name, attrs: 'autocomplete="name"', req: true })}${field('Утас', 'phone', { value: phoneFmt(u.phone), attrs: 'readonly' })}${field('Мэйл', 'email', { type: 'email', value: u.email, attrs: 'autocomplete="email"' })}${field('Байгууллагын нэр', 'org', { value: u.org, hint: 'СӨХ, байгууллага бол заавал' })}${field('Регистрийн дугаар', 'regno', { value: u.regno, hint: 'СӨХ, байгууллага бол заавал' })}</div>`, 'Мэдээлэл хадгалах'))
       + box('Миний лифт', `<p>10 хүртэл лифт бүртгэнэ. Эхний лифт бүрэн батлагдахад <b>${money(state.cfg.lift_bonus)} бонус</b> нэг удаа олгоно.</p>${list(lifts, liftItem, 'Лифт бүртгээгүй байна.')}${lifts.length < 10 ? '<button style="margin-top:12px" data-page="profile" data-arg="new">+ Лифт нэмэх</button>' : ''}`, `<span class="pill">${lifts.length} / 10 лифт</span>`)
       + box('Гэрээ', '<div class="split"><p>Бичиг баримтаа бүрдүүлж, гэрээгээ хэвлэхэд бэлдэнэ.</p><button class="small" data-page="contract">Гэрээний материал</button></div>')
@@ -58,10 +67,10 @@ const pages = {
   },
   async cart() {
     if (!cart.length) return box('Сагс', '<p>Сагс хоосон байна.</p><button data-page="catalog">Каталог үзэх</button>')
-    const u = state.user, [r, lifts] = u ? await Promise.all([api('/rewards'), api('/lifts')]) : [null, []], off = r?.enabled ? Math.max(0, Math.min(r.balance, Math.floor(cartTotal() * r.max_use / 100))) : 0
+    const u = state.user, [r, lifts, past] = u ? await Promise.all([api('/rewards'), api('/lifts'), api('/orders')]) : [null, [], []], off = r?.enabled ? Math.max(0, Math.min(r.balance, Math.floor(cartTotal() * r.max_use / 100))) : 0
     return box('Сагс', list(cart, i => `<div class="listitem row"><div><strong>${E(i.name)}</strong><div class="subtle">${money(i.price)}</div></div><div class="row"><input class="qty" type="number" min="1" max="999" value="${i.qty}" data-change="qty" data-id="${E(i.id)}" aria-label="${E(i.name)} тоо ширхэг"><button class="secondary small" data-act="drop" data-id="${E(i.id)}">Хасах</button></div></div>`, '')
       + `<div class="split" style="margin:16px 0"><strong>Нийт</strong><span class="price">${money(cartTotal())}</span></div>`
-      + (state.user ? form('order', field('Хүргэлтийн хаяг', 'address', { ph: 'Дүүрэг, хороо, байр, орц', attrs: 'autocomplete="street-address"', req: true }) + (lifts.length ? pickLift(lifts) : '') + (off ? field('Бонус', 'use_bonus', { options: [['1', `${money(off)} ашиглаж, ${money(cartTotal() - off)} төлөх`], ['0', 'Энэ удаа ашиглахгүй']] }) : ''), 'Захиалаад QPay-ээр төлөх') : '<button data-act="loginThen" data-next="cart">Нэвтэрч захиалах</button>'))
+      + (state.user ? form('order', field('Хүргэлтийн хаяг', 'address', { value: past[0]?.address || lifts[0]?.address, ph: 'Дүүрэг, хороо, байр, орц', attrs: 'autocomplete="street-address"', req: true }) + (lifts.length ? pickLift(lifts) : '') + (off ? field('Бонус', 'use_bonus', { options: [['1', `${money(off)} ашиглаж, ${money(cartTotal() - off)} төлөх`], ['0', 'Энэ удаа ашиглахгүй']] }) : ''), 'Захиалаад QPay-ээр төлөх') : '<button data-act="loginThen" data-next="cart">Нэвтэрч захиалах</button>'))
   },
   async rewards() {
     const r = await api('/rewards'), left = Math.max(0, r.threshold - r.spent), why = x => x.startsWith('order:') ? 'Худалдан авалтын урамшуулал' : x.startsWith('spend:') ? 'Захиалгад ашигласан' : x.startsWith('refund:') ? 'Цуцалсан захиалгын буцаалт' : 'Лифт бүртгэлийн бонус'
@@ -70,18 +79,20 @@ const pages = {
   },
   async orders() {
     const items = await api('/orders'), track = ['preparing', 'shipping', 'delivered']
-    return box('Миний захиалга, хүргэлт', list(items, o => `<div class="listitem"><div class="row"><strong>${short(o.id)} · ${money(o.total)}</strong>${pill(ORDER[o.status])}</div><p>${o.items.map(i => `${E(i.name)} × ${i.qty}`).join(', ')}</p>${o.discount ? `<p>Бонусоор: −${money(o.discount)}</p>` : ''}<p class="subtle">${date(o.created_at)} · ${E(o.address)}</p>${track.includes(o.status) ? track.map((t, i) => `<div class="step"><b>${track.indexOf(o.status) >= i ? '✓' : i + 1}</b><div>${ORDER[t][0]}</div></div>`).join('') : ''}${o.delivery_note ? note(E(o.delivery_note)) : ''}<div class="row" style="margin-top:10px;justify-content:flex-start">${o.status === 'awaiting_payment' ? payButton('order', o.id, o.total) + `<button class="secondary small" data-act="cancelOrder" data-id="${o.id}">Цуцлах</button>` : `<button class="secondary small" data-act="reorder" data-items="${E(JSON.stringify(o.items.map(i => [i.product_id, i.qty])))}">Дахин захиалах</button>`}</div></div>`, 'Захиалга байхгүй байна.'))
+    const [stock, calls] = await Promise.all([api('/stock'), api('/emergencies')]), hint = { awaiting_payment: 'Төлбөрөө төлмөгц бэлтгэж эхэлнэ.', preparing: 'Бид бэлтгэж байна. Танаас хийх зүйл алга.', shipping: 'Хүргэлт замд явна. Утсаа нээлттэй байлгаарай.' }
+    const live = [...stock.filter(s => ['waiting_quote', 'quoted', 'reserved'].includes(s.status)).map(s => ['reserve', `📷 ${s.part}`, STOCK[s.status]]), ...calls.filter(c => !['closed', 'cancelled'].includes(c.status)).map(c => ['emergency', `🚨 ${c.brand} дуудлага`, EMERGENCY[c.status]])]
+    return (live.length ? box('Явагдаж буй хүсэлт', `<div class="links">${live.map(([p, n, s]) => `<button data-page="${p}"><span>${E(n)}<br>${pill(s)}</span></button>`).join('')}</div>`) : '') + box('Миний захиалга, хүргэлт', list(items, o => `<div class="listitem"><div class="row"><strong>${short(o.id)} · ${money(o.total)}</strong>${pill(ORDER[o.status])}</div><p>${o.items.map(i => `${E(i.name)} × ${i.qty}`).join(', ')}</p>${o.discount ? `<p>Бонусоор: −${money(o.discount)}</p>` : ''}<p class="subtle">${date(o.created_at)} · ${E(o.address)}</p>${track.includes(o.status) ? track.map((t, i) => `<div class="step"><b>${track.indexOf(o.status) >= i ? '✓' : i + 1}</b><div>${ORDER[t][0]}</div></div>`).join('') : ''}${nextStep(hint[o.status])}${o.delivery_note ? note(E(o.delivery_note)) : ''}<div class="row" style="margin-top:10px;justify-content:flex-start">${o.status === 'awaiting_payment' ? payButton('order', o.id, o.total) + `<button class="secondary small" data-act="cancelOrder" data-id="${o.id}">Цуцлах</button>` : `<button class="secondary small" data-act="reorder" data-items="${E(JSON.stringify(o.items.map(i => [i.product_id, i.qty])))}">Дахин захиалах</button>`}</div></div>`, 'Захиалга байхгүй байна.'))
   },
   async reserve() {
     const [items, lifts] = await Promise.all([api('/stock'), api('/lifts')]), part = state.prefill.part || ''
-    return box('Сэлбэгийн нөөц хүсэх', '<p>Зураг, тайлбар, тоогоо илгээнэ. Админ үнэ гаргасны дараа 50%-ийг төлөхөд агуулахад нөөцөлнө.</p>' + form('stock', `<div class="grid2">${field('Сэлбэгийн нэр', 'part', { value: part, req: true })}${field('Тоо ширхэг', 'qty', { type: 'number', value: 1, attrs: 'min="1"', req: true })}</div>${lifts.length ? pickLift(lifts) : ''}${field('Тайлбар, загвар, хэмжээс', 'description', { area: true, ph: 'Брэнд, загвар, тохирох лифт…', req: true })}${upload('Сэлбэгийн зураг (5 хүртэл)', 'photos', { multi: 5, req: true })}`, 'Хүсэлт илгээх'))
-      + box('Миний нөөцийн хүсэлт', list(items, r => `<div class="listitem"><div class="row"><strong>${E(r.part)} × ${r.qty}</strong>${pill(STOCK[r.status])}</div><p>${E(r.description)}</p>${photos(r.photos)}${r.total ? `<p>Нийт: <b>${money(r.total)}</b> · Урьдчилгаа 50%: <b>${money(r.deposit)}</b></p>` : ''}${r.admin_note ? note(E(r.admin_note)) : ''}${r.status === 'quoted' ? payButton('stock', r.id, r.deposit) : ''}</div>`, 'Одоогоор хүсэлт байхгүй.'))
+    return box('Сэлбэгийн үнэ асуух', '<p>Сэлбэгийнхээ зургийг илгээнэ үү. Нэрийг нь мэдэхгүй байсан ч болно.</p>' + form('stock', `${upload('Сэлбэгийн зураг (5 хүртэл)', 'photos', { multi: 5, req: true })}<details ${part ? 'open' : ''}><summary>Нэмэлт мэдээлэл (заавал биш)</summary>${field('Сэлбэгийн нэр', 'part', { value: part })}${field('Тоо ширхэг', 'qty', { type: 'number', value: 1, attrs: 'min="1"' })}${lifts.length ? pickLift(lifts) : ''}${field('Тайлбар', 'description', { area: true, ph: 'Загвар, хэмжээ, асуудал…' })}</details>`, 'Үнэ асуух'))
+      + box('Миний үнийн хүсэлт', list(items, r => `<div class="listitem"><div class="row"><strong>${E(r.part)} × ${r.qty}</strong>${pill(STOCK[r.status])}</div>${r.description ? `<p>${E(r.description)}</p>` : ''}${photos(r.photos)}${nextStep({ waiting_quote: 'Бид үнэ гаргаж байна. Танаас хийх зүйл алга.', quoted: 'Үнэ гарлаа. 50%-ийг төлбөл агуулахад нөөцөлнө.', reserved: 'Сэлбэг тань нөөцлөгдсөн. Бид авах цагийг тохирно.' }[r.status])}${r.total ? `<p>Нийт: <b>${money(r.total)}</b> · Урьдчилгаа 50%: <b>${money(r.deposit)}</b></p>` : ''}${r.admin_note ? note(E(r.admin_note)) : ''}${r.status === 'quoted' ? payButton('stock', r.id, r.deposit) : ''}</div>`, 'Одоогоор хүсэлт байхгүй.'))
   },
   async emergency() {
-    const items = await api('/emergencies')
+    const [items, lifts] = await Promise.all([api('/emergencies'), api('/lifts')]), l = lifts[0] || {}
     return box('Яаралтай засварын дуудлага', note('<b>Лифтэнд хүн гацсан бол</b> эхлээд онцгой байдлын 101 дугаарт залгана уу. Хаалгыг хүчээр бүү онгойлгоорой.') + `<p>${money(state.cfg.emergency_deposit)} төлсний дараа хүсэлт админд очно. Эцсийн үнийг ажлын дараа тооцно.</p>`
-      + form('emergency', `<div class="grid2">${field('Лифтний брэнд', 'brand', { ph: 'Жишээ: Monarch, Hyundai', req: true })}${field('Алдааны код (байвал)', 'code', { value: state.code })}</div>${field('Гэмтлийн тайлбар', 'description', { area: true, ph: 'Юу болсон, хэзээнээс', req: true })}${field('Хаяг', 'address', { ph: 'Дүүрэг, хороо, байр, орц', req: true })}<button type="button" class="secondary small" data-act="locate">📍 Одоогийн байршлыг авах</button><div class="grid2">${field('Өргөрөг', 'lat', { ph: '47.9', attrs: 'inputmode="decimal"', req: true })}${field('Уртраг', 'lng', { ph: '106.9', attrs: 'inputmode="decimal"', req: true })}</div>`, `${money(state.cfg.emergency_deposit)} төлж дуудлага өгөх`), `<span class="pill wait">${money(state.cfg.emergency_deposit)}-өөс</span>`)
-      + box('Миний дуудлага', list(items, r => `<div class="listitem"><div class="row"><strong>${short(r.id)} · ${E(r.brand)}${r.code ? ' · ' + E(r.code) : ''}</strong>${pill(EMERGENCY[r.status])}</div><p>${E(r.description)}<br>${E(r.address)}</p>${r.engineer ? `<p>Инженер: <b>${E(r.engineer)}</b></p>` : ''}${r.customer_note ? note(E(r.customer_note)) : ''}${r.report ? `<h3>Ажлын тайлан</h3><p class="pre">${E(r.report)}</p>${photos(r.report_files)}` : ''}${r.final_total !== null ? `<p>Эцсийн дүн: <b>${money(r.final_total)}</b> · Төлсөн урьдчилгаа: ${money(r.deposit)}</p>` : ''}${r.status === 'awaiting_payment' ? payButton('emergency', r.id, r.deposit) : ''}${r.final_total > r.deposit ? (r.final_paid ? pill(['Үлдэгдэл төлөгдсөн', 'ok']) : payButton('emergency_final', r.id, r.final_total - r.deposit)) : ''}${r.status === 'reported' ? form('rate', field('Үнэлгээ', 'rating', { options: [['5', '★★★★★ Маш сайн'], ['4', '★★★★ Сайн'], ['3', '★★★ Дунд'], ['2', '★★ Муу'], ['1', '★ Маш муу']], req: true }) + field('Сэтгэгдэл', 'comment', { area: true }), 'Үнэлж дуудлагыг хаах', { id: r.id }) : ''}</div>`, 'Дуудлага байхгүй байна.'))
+      + form('emergency', `<div class="grid2">${field('Лифтний брэнд', 'brand', { value: l.brand, ph: 'Жишээ: Monarch, Hyundai', req: true })}${field('Алдааны код (байвал)', 'code', { value: state.code })}</div>${field('Гэмтлийн тайлбар', 'description', { area: true, ph: 'Юу болсон, хэзээнээс', req: true })}${field('Хаяг', 'address', { value: l.address, ph: 'Дүүрэг, хороо, байр, орц', req: true })}<button type="button" class="secondary small" data-act="locate">📍 Одоогийн байршлыг авах</button><div class="grid2">${field('Өргөрөг', 'lat', { ph: '47.9', attrs: 'inputmode="decimal"', req: true })}${field('Уртраг', 'lng', { ph: '106.9', attrs: 'inputmode="decimal"', req: true })}</div>`, `${money(state.cfg.emergency_deposit)} төлж дуудлага өгөх`), `<span class="pill wait">${money(state.cfg.emergency_deposit)}-өөс</span>`)
+      + box('Миний дуудлага', list(items, r => `<div class="listitem"><div class="row"><strong>${short(r.id)} · ${E(r.brand)}${r.code ? ' · ' + E(r.code) : ''}</strong>${pill(EMERGENCY[r.status])}</div><p>${E(r.description)}<br>${E(r.address)}</p>${r.engineer ? `<p>Инженер: <b>${E(r.engineer)}</b></p>` : ''}${nextStep({ awaiting_payment: 'Төлбөр төлмөгц бид танд залгана.', new: 'Бид удахгүй залгана. Утсаа нээлттэй байлгаарай.', confirmed: 'Инженер сонгож байна.', enroute: 'Инженер замдаа явна.', reported: 'Доор үнэлгээ өгч дуудлагаа хаана уу.' }[r.status])}${r.customer_note ? note(E(r.customer_note)) : ''}${r.report ? `<h3>Ажлын тайлан</h3><p class="pre">${E(r.report)}</p>${photos(r.report_files)}` : ''}${r.final_total !== null ? `<p>Эцсийн дүн: <b>${money(r.final_total)}</b> · Төлсөн урьдчилгаа: ${money(r.deposit)}</p>` : ''}${r.status === 'awaiting_payment' ? payButton('emergency', r.id, r.deposit) : ''}${r.final_total > r.deposit ? (r.final_paid ? pill(['Үлдэгдэл төлөгдсөн', 'ok']) : payButton('emergency_final', r.id, r.final_total - r.deposit)) : ''}${r.status === 'reported' ? form('rate', field('Үнэлгээ', 'rating', { options: [['5', '★★★★★ Маш сайн'], ['4', '★★★★ Сайн'], ['3', '★★★ Дунд'], ['2', '★★ Муу'], ['1', '★ Маш муу']], req: true }) + field('Сэтгэгдэл', 'comment', { area: true }), 'Үнэлж дуудлагыг хаах', { id: r.id }) : ''}</div>`, 'Дуудлага байхгүй байна.'))
   },
   diagnosis: () => box('Алдааны кодын оношлогоо', '<p>Зөвхөн баталгаажсан гарын авлагын сангаас хайна.</p>' + form('diagnosis', `<div class="grid2">${field('Брэнд / контроллер', 'brand', { ph: 'Жишээ: Monarch NICE3000', req: true })}${field('Алдааны код', 'code', { ph: 'Дэлгэц дээрх код', req: true })}</div>`, 'Хайх') + '<div id="diag"></div>'),
   async consult() {
@@ -111,7 +122,12 @@ const pages = {
 const payButton = (kind, id, amount, text = 'QPay-ээр төлөх') => `<button data-act="pay" data-kind="${kind}" data-id="${id}">${text} · ${money(amount)}</button>`
 const pickLift = lifts => field('Аль лифтэд', 'lift_id', { options: [['', 'Заахгүй'], ...lifts.map(l => [l.id, `${l.name}${l.brand ? ' · ' + l.brand : ''}`])] })
 const liftItem = l => `<div class="listitem"><div class="row"><strong>${E(l.name)}</strong>${pill(l.status === 'draft' && !l.missing.length ? ['Илгээхэд бэлэн', 'wait'] : LIFT[l.status])}</div><p>${E([l.brand, l.model, l.address].filter(Boolean).join(' · '))}</p><div class="progress" role="progressbar" aria-valuenow="${9 - l.missing.length}" aria-valuemin="0" aria-valuemax="9"><i style="width:${(9 - l.missing.length) / 9 * 100}%"></i></div><p class="subtle">${9 - l.missing.length} / 9 мэдээлэл бүрдсэн</p>${l.admin_note ? note(E(l.admin_note)) : ''}<div class="row" style="justify-content:flex-start;margin-top:8px"><button class="secondary small" data-page="profile" data-arg="${l.id}">${l.missing.length ? 'Гүйцээх' : 'Засах'}</button>${!l.missing.length && ['draft', 'rejected'].includes(l.status) ? `<button class="small" data-act="submitLift" data-id="${l.id}">Баталгаажуулахаар илгээх</button>` : ''}</div></div>`
-const liftForm = l => box(l.id ? 'Лифт засах' : 'Лифт нэмэх', `${l.status === 'approved' || l.status === 'pending' ? note('Засвал админ дахин баталгаажуулна.') : ''}<p>Дутуу хадгалаад дараа гүйцээж болно.</p>` + form('lift', `<div class="grid2">${field('Лифтний нэр', 'name', { value: l.name, ph: '1-р орц, 2-р лифт', req: true })}${field('Хаяг', 'address', { value: l.address })}${pickPlace(l.district)}${pickBrand(l.brand)}${field('Загвар', 'model', { value: l.model })}${field('Троссны голч (мм)', 'rope_diameter', { type: 'number', value: l.rope_diameter, attrs: 'step="any"' })}${field('Троссны урт (м)', 'rope_length', { type: 'number', value: l.rope_length, attrs: 'step="any"' })}${pickType(l.lift_type)}${extras(l)}</div>${upload('Удирдлагын шүүгээний зураг', 'cabinet_file', { value: l.cabinet_file })}${upload('Хаалганы удирдлагын зураг', 'door_file', { value: l.door_file })}${upload('Кабин доторх зураг', 'cabin_file', { value: l.cabin_file })}${note('Шүүгээ, хонгилын зургийг зөвхөн мэргэжлийн ажилтнаар, аюулгүй газраас авахуулна уу.')}`, 'Хадгалах', { id: l.id || '' }) + '<button class="secondary" style="margin-top:10px" data-page="profile">Буцах</button>')
+const STEPS = ['Хаяг, брэнд', 'Зураг', 'Бусад']
+const liftForm = l => {
+  const at = n => `class="step3 ${state.step === n ? '' : 'hide'}" data-step="${n}"`
+  return box(l.id ? 'Лифт засах' : 'Лифт нэмэх', `<div class="steps">${STEPS.map((s, i) => `<b class="${state.step >= i ? 'on' : ''}">${i + 1}. ${s}</b>`).join('')}</div>${l.status === 'approved' || l.status === 'pending' ? note('Засвал админ дахин баталгаажуулна.') : ''}` + form('lift', `<div ${at(0)}>${field('Лифтээ юу гэж нэрлэх вэ?', 'name', { value: l.name, ph: '1-р орц, 2-р лифт', req: true })}${pickPlace(l.district)}${field('Хаяг', 'address', { value: l.address, ph: 'Хороо, байр' })}${pickBrand(l.brand)}${field('Загвар', 'model', { value: l.model, hint: 'Кабин доторх пайзан дээр бичсэн байдаг' })}</div><div ${at(1)}>${upload('Кабин доторх зураг', 'cabin_file', { value: l.cabin_file })}${upload('Удирдлагын шүүгээний зураг', 'cabinet_file', { value: l.cabinet_file })}${upload('Хаалганы удирдлагын зураг', 'door_file', { value: l.door_file })}${note('Шүүгээ, хонгилын зургийг зөвхөн мэргэжлийн ажилтнаар, аюулгүй газраас авахуулна уу. Одоо байхгүй бол дараа нэмнэ.')}</div><div ${at(2)}><p>Мэдэхгүй бол үйлчилгээний инженерээсээ асуугаарай.</p><div class="grid2">${field('Троссны голч (мм)', 'rope_diameter', { type: 'number', value: l.rope_diameter, attrs: 'step="any"' })}${field('Троссны урт (м)', 'rope_length', { type: 'number', value: l.rope_length, attrs: 'step="any"' })}${pickType(l.lift_type)}${extras(l)}</div></div>`, state.step < 2 ? 'Хадгалаад үргэлжлүүлэх →' : 'Хадгалж дуусгах', { id: l.id || '' }) + `<div class="row" style="justify-content:flex-start;margin-top:10px">${state.step ? '<button class="secondary" data-act="liftBack">← Өмнөх</button>' : ''}<button class="secondary" data-page="profile">${l.id ? 'Дараа гүйцээх' : 'Болих'}</button></div>`)
+}
+const showStep = n => { state.step = n; return render(true) }
 
 // ---- Хуучин аппын төхөөрөмж дээрх бүртгэл (IndexedDB parts-v1)
 async function oldRecord() {
@@ -162,25 +178,28 @@ const forms = {
   async otp(v, _k, _i, f) {
     const r = await api('/otp', 'POST', v)
     state.phone = v.phone
-    $('#demoCode').innerHTML = r.demo_code ? note(`<b>ДЕМО КОД: ${E(r.demo_code)}</b> (бодит SMS илгээгээгүй)`) : ''
-    f.nextElementSibling.nextElementSibling.elements.code.focus()
-    if (r.sent) toast('Код илгээлээ.')
+    $('#demoCode').innerHTML = r.demo_code ? note(`<b>ДЕМО КОД: ${E(r.demo_code)}</b><br>Бодит SMS илгээгээгүй.`) : ''
+    $('#sentTo').textContent = r.sent ? `${v.phone} дугаарт код илгээлээ.` : `${v.phone} дугаараар нэвтэрнэ.`
+    f.classList.add('hide'); $('#codeStep').classList.remove('hide'); const c = $('[data-form=login]').elements.code; c.value = ''; c.focus()
     return false
   },
   async login(v) {
     await api('/login', 'POST', { phone: $('[data-form=otp]').elements.phone.value, code: v.code })
     await loadMe(); const next = state.next; state.next = null
-    go(state.user.role === 'customer' ? next || (state.user.name ? 'home' : 'profile') : Object.keys(staffPages[state.user.role])[0])
+    go(state.user.role === 'customer' ? next || 'home' : Object.keys(staffPages[state.user.role])[0])
     return false
   },
   async profile(v) { delete v.phone; await api('/profile', 'PUT', v); return 'Мэдээлэл хадгалагдлаа.' },
   import: importOld,
   async lift(v, key, id) {
     const r = id ? await api('/lifts/' + id, 'PUT', v) : await api('/lifts', 'POST', v, key)
-    toast(r.missing.length ? 'Хадгаллаа. Мэдээлэл дутуу байна.' : 'Хадгаллаа. Одоо баталгаажуулахаар илгээнэ үү.'); go('profile'); return false
+    if (state.step < 2) { state.step++; toast('Хадгаллаа.'); go('profile', r.id); return false }
+    if (r.missing.length) toast('Хадгаллаа. Дутууг дараа гүйцээж болно.')
+    else try { await api(`/lifts/${r.id}/submit`, 'POST', {}); toast('Баярлалаа! Админ шалгана.') } catch (e) { toast(e.message) }
+    await loadMe(); go('profile'); return false
   },
   async order(v, key) { const r = await api('/orders', 'POST', { ...v, items: cart.map(i => ({ id: i.id, qty: i.qty })) }, key); cart = []; saveCart(); await afterCreate('order', r.id, 'orders'); return false },
-  async stock(v, key) { await api('/stock', 'POST', v, key); state.prefill = {}; return 'Хүсэлт илгээгдлээ. Үнийн санал хүлээнэ үү.' },
+  async stock(v, key) { await api('/stock', 'POST', v, key); state.prefill = {}; return 'Зураг илгээгдлээ. Үнэ гармагц энд харагдана.' },
   async emergency(v, key) { const r = await api('/emergencies', 'POST', v, key); await refresh(); try { await pay('emergency', r.id) } catch (e) { toast(e.message) } return false },
   async rate(v, key, id) { await api(`/emergencies/${id}/rate`, 'POST', v, key); return 'Баярлалаа. Дуудлага хаагдлаа.' },
   async diagnosis(v) {
@@ -199,6 +218,8 @@ const forms = {
 function addCart(p, qty = 1) { const i = cart.find(x => x.id === p.id); if (i) i.qty = Math.min(999, i.qty + qty); else cart.push({ id: p.id, name: p.name, price: p.price, qty }); saveCart() }
 const acts = {
   async add(b) { addCart({ id: b.dataset.id, name: b.dataset.name, price: Number(b.dataset.price) }); track('add', b.dataset.name); toast('Сагсанд нэмлээ.'); drawNav(); document.querySelectorAll('.cartbar').forEach(x => x.remove()); b.closest('.box').insertAdjacentHTML('beforeend', cartBar()) },
+  otherPhone() { $('#codeStep').classList.add('hide'); $('[data-form=otp]').classList.remove('hide') },
+  liftBack() { showStep(state.step - 1) },
   async cancelOrder(b) { await api(`/orders/${b.dataset.id}/cancel`, 'POST', {}); toast('Захиалга цуцлагдлаа.'); await refresh() },
   research() { try { localStorage.setItem('lp-research', researchOff() ? 'on' : 'off') } catch { /* хувийн горим */ } researchNote() },
   ask(b) { track('ask', b.dataset.name); state.prefill = { part: b.dataset.name }; go('reserve') },
@@ -224,7 +245,10 @@ function drawNav() {
   const u = state.user, item = ([id, ic, t]) => `<button class="nav ${state.page === id ? 'on' : ''}" ${state.page === id ? 'aria-current="page"' : ''} data-page="${id}">${ic} ${t}</button>`
   if (u && u.role !== 'customer') $('#nav').innerHTML = `<div class="group">${u.role === 'admin' ? 'Админ удирдлага' : 'Инженерийн ажил'}</div>` + staffMenu[u.role].map(item).join('') + '<button class="nav" data-act="logout">🚪 Гарах</button>'
   else $('#nav').innerHTML = '<div class="group">Үндсэн цэс</div>' + menu.map(item).join('') + (cart.length ? `<button class="nav ${state.page === 'cart' ? 'on' : ''}" data-page="cart">🛒 Сагс <span class="badge">${cartCount()}</span></button>` : '')
-  $('#loginEntry').textContent = !u ? 'Нэвтрэх' : u.role === 'customer' ? 'Миний мэдээлэл' : u.name || (u.role === 'admin' ? 'Админ' : 'Инженер')
+  document.body.classList.toggle('cust', !u || u.role === 'customer')
+  $('#tabs').innerHTML = tabs.map(([id, ic, n]) => `<button data-page="${id}" class="${tabOf(state.page) === id ? 'on' : ''}" ${tabOf(state.page) === id ? 'aria-current="page"' : ''}><i>${ic}</i>${n}${id === 'catalog' && cart.length ? `<span class="badge">${cartCount()}</span>` : ''}</button>`).join('')
+  const ph = state.cfg.phone; $('#call').classList.toggle('hide', !ph || !!(u && u.role !== 'customer')); if (ph) $('#call').href = 'tel:' + ph.replace(/[^+\d]/g, '')
+  $('#loginEntry').textContent = !u ? 'Нэвтрэх' : u.role === 'customer' ? 'Би' : u.name || (u.role === 'admin' ? 'Админ' : 'Инженер')
 }
 let turn = 0
 async function render(scroll) {
@@ -255,9 +279,11 @@ setInterval(async () => {
   try { const h = bubbles(await api('/messages'), false); if (h && $('#chat')?.innerHTML !== h && $('#chat').childElementCount !== h.split('class="bubble').length - 1) { $('#chat').innerHTML = h; $('#chat').scrollTop = 1e6 } } catch { /* дараагийн удаа */ }
 }, 10000)
 
-$('#loginEntry').onclick = () => go(!state.user ? 'login' : state.user.role === 'customer' ? 'profile' : Object.keys(staffPages[state.user.role])[0])
+$('#loginEntry').onclick = () => go(!state.user ? 'login' : state.user.role === 'customer' ? 'me' : Object.keys(staffPages[state.user.role])[0])
 bind(forms, acts, go, async out => { if (out !== false) await refresh() })
 addEventListener('hashchange', route)
+// 6 орон бөглөгдмөгц өөрөө нэвтэрнэ.
+document.addEventListener('input', e => { if (e.target.name === 'code' && e.target.closest('[data-form=login]')) { e.target.value = e.target.value.replace(/\D/g, ''); if (e.target.value.length === 6) e.target.form.requestSubmit() } })
 async function boot() {
   try {
     state.cfg = await api('/config'); await loadMe()

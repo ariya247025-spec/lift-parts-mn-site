@@ -76,10 +76,20 @@ test('каталог, захиалга, давхардал', async () => {
   await admin.ok('POST', '/admin/orders/' + a.id, { status: 'shipping', delivery_note: 'Өнөөдөр' })
   const o = (await cust.ok('GET', '/orders'))[0]; assert.equal(o.status, 'shipping'); assert.equal(o.items[0].qty, 2)
 })
+test('зөвхөн зургаар үнэ асуух, утсаар захиалга', async () => {
+  const one = client(); await one.login('99556677')
+  const s = await one.ok('POST', '/stock', { photos: [await one.file()] }); assert.equal((await one('POST', '/stock', {})).status, 422)
+  await admin.ok('POST', '/admin/stock/' + s.id, { action: 'reject', note: 'x' })
+  const o = { phone: '99334455', name: 'Утас', address: 'x', items: [{ id: 'demo-4', qty: 1 }] }
+  assert.equal((await cust('POST', '/admin/orders', o)).status, 403); await admin.ok('POST', '/admin/orders', o)
+  assert.equal((await admin('POST', '/admin/orders', { ...o, phone: '99000002' })).status, 409)
+  const n = client(); await n.login('99334455'); const [x] = await n.ok('GET', '/orders'); assert.equal(x.status, 'awaiting_payment')
+  await admin.ok('PUT', '/admin/settings', { ...await admin.ok('GET', '/admin/settings'), contact_phone: '7000-1111' }); assert.equal((await client().ok('GET', '/config')).phone, '7000-1111')
+})
 test('нөөц 50%', async () => {
   const s = await cust.ok('POST', '/stock', { part: 'Ролик', description: 'Fuji', qty: 3, photos: [await cust.file()] })
   assert.equal((await cust('POST', '/payments', { kind: 'stock', ref_id: s.id })).status, 409)
-  assert.equal((await admin.ok('GET', '/admin/stock')).demand[0].qty, 3)
+  assert.equal((await admin.ok('GET', '/admin/stock')).demand.find(d => d.part === 'Ролик').qty, 3)
   assert.equal((await other.ok('GET', '/stock')).length, 0)
   await admin.ok('POST', '/admin/stock/' + s.id, { action: 'quote', unit_price: 33333 })
   assert.equal((await payFor('stock', s.id)).amount, 50000)

@@ -37,7 +37,7 @@ export const photos = ids => ids.filter(Boolean).length ? `<div class="thumbs">$
 export const fileLink = (id, text) => id ? `<a class="linkbtn" href="/api/files/${id}" target="_blank" rel="noopener">📎 ${E(text)}</a>` : ''
 export function upload(label, name, { value = '', multi, docs, statement, req } = {}) {
   const accept = statement ? '.pdf,.csv,.xlsx' : docs ? 'image/*,.pdf' : 'image/*'
-  return `<div class="field"><label class="upload">📷 ${label}${req ? ' *' : ''}<br><span>Файл сонгох</span><input type="file" accept="${accept}" ${multi ? 'multiple' : ''} data-upload="${name}"></label><input type="hidden" name="${name}" value="${E(value || '')}" ${multi ? `data-multi="${multi}"` : ''}><div class="thumbs" data-preview="${name}">${value ? (docs || statement ? '<span class="pill ok">Файл хавсаргасан</span>' : `<img src="/api/files/${value}" alt="${E(label)}">`) : ''}</div></div>`
+  return `<div class="field"><label class="upload">📷 ${label}${req ? ' *' : ''}<br><span>${accept.startsWith('image') ? 'Зураг авах / сонгох' : 'Файл сонгох'}</span><input type="file" accept="${accept}" ${multi ? 'multiple' : ''} data-upload="${name}"></label><input type="hidden" name="${name}" value="${E(value || '')}" ${multi ? `data-multi="${multi}"` : ''}><div class="thumbs" data-preview="${name}">${value ? (docs || statement ? '<span class="pill ok">Файл хавсаргасан</span>' : `<img src="/api/files/${value}" alt="${E(label)}">`) : ''}</div></div>`
 }
 export const form = (name, body, button, { id = '', cl = '' } = {}) => `<form data-form="${name}" data-id="${E(id)}" novalidate>${body}<div class="formmsg" role="alert"></div><button class="${cl}">${button}</button></form>`
 

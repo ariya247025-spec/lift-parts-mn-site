@@ -18,7 +18,7 @@ const ANY = null, C = ['customer'], A = ['admin'], G = ['engineer'], U = ['custo
 const routes = [
   ['GET', '/api/config', ANY, async ({ env }) => {
     const v = await settings(env)
-    return { demo: isDemo(env), sms: hasSms(env), qpay: hasQpay(env), emergency_deposit: Number(v.emergency_deposit), lift_bonus: Number(v.lift_bonus) }
+    return { demo: isDemo(env), sms: hasSms(env), qpay: hasQpay(env), emergency_deposit: Number(v.emergency_deposit), lift_bonus: Number(v.lift_bonus), phone: v.contact_phone || '' }
   }],
   ['GET', '/api/me', ANY, c.me],
   ['POST', '/api/otp', ANY, requestOtp], ['POST', '/api/login', ANY, login], ['POST', '/api/logout', ANY, logout],
@@ -44,7 +44,7 @@ const routes = [
   ['GET', '/api/admin/overview', A, s.overview], ['GET', '/api/admin/sales', A, s.sales],
   ['GET', '/api/admin/lifts', A, s.adminLifts], ['POST', '/api/admin/lifts/:id', A, s.reviewLift],
   ['GET', '/api/admin/products', A, s.adminProducts], ['POST', '/api/admin/products', A, s.saveProduct],
-  ['GET', '/api/admin/orders', A, s.adminOrders], ['POST', '/api/admin/orders/:id', A, s.updateOrder],
+  ['GET', '/api/admin/orders', A, s.adminOrders], ['POST', '/api/admin/orders', A, s.phoneOrder], ['POST', '/api/admin/orders/:id', A, s.updateOrder],
   ['GET', '/api/admin/stock', A, s.adminStock], ['POST', '/api/admin/stock/:id', A, s.quoteStock],
   ['GET', '/api/admin/faults', A, s.adminFaults], ['POST', '/api/admin/faults', A, s.saveFault],
   ['GET', '/api/admin/emergencies', A, s.adminEmergencies], ['POST', '/api/admin/emergencies/:id', A, s.updateEmergency],

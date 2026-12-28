@@ -162,11 +162,11 @@ export const listOrders = async ({ env, user }) => withItems(env, await all(env.
 
 // ---- Нөөцийн хүсэлт
 export async function createStock({ env, user, body }) {
-  const v = validate(body, { part: { required: true, max: 120 }, description: { required: true, max: 1000 }, qty: { required: true, type: 'int', min: 1, max: 9999 }, photos: { required: true, type: 'files', max: 5 }, lift_id: {} })
+  const v = validate(body, { part: { max: 120 }, description: { max: 1000 }, qty: { type: 'int', min: 1, max: 9999 }, photos: { required: true, type: 'files', max: 5, message: 'Сэлбэгийнхээ зургийг оруулна уу.' }, lift_id: {} })
   await ownLift(env, user, v.lift_id)
   await ownFiles(env, user, v.photos, true)
   const id = newId()
-  await env.DB.prepare('INSERT INTO stock_requests (id,user_id,part,description,qty,photos,lift_id,created_at) VALUES (?,?,?,?,?,?,?,?)').bind(id, user.id, v.part, v.description, v.qty, JSON.stringify(v.photos), v.lift_id, now()).run()
+  await env.DB.prepare('INSERT INTO stock_requests (id,user_id,part,description,qty,photos,lift_id,created_at) VALUES (?,?,?,?,?,?,?,?)').bind(id, user.id, v.part || 'Нэр тодорхойгүй сэлбэг', v.description || '', v.qty || 1, JSON.stringify(v.photos), v.lift_id, now()).run()
   return { id }
 }
 export const listStock = async ({ env, user }) =>

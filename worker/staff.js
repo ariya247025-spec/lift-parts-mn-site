@@ -1,5 +1,5 @@
 import { audit, fail, mustChange, newId, normBrand, normCode, normPhone, now, ownFiles, settings, validate } from './lib.js'
-import { all, contractState, refundBonus, withItems } from './customer.js'
+import { all, contractState, createOrder, refundBonus, withItems } from './customer.js'
 
 const cust = 'u.name customer,u.phone,u.org'
 export async function overview({ env }) {
@@ -41,6 +41,16 @@ export async function saveProduct({ env, user, body }) {
   return { ok: true }
 }
 export const adminOrders = async ({ env }) => withItems(env, await all(env.DB.prepare(`SELECT o.*,${cust} FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status<>'awaiting_payment' ORDER BY o.created_at DESC LIMIT 200`)))
+// Утсаар авсан захиалга: харилцагчийн дугаар дээр үүснэ. Тэр дугаараар нэвтэрч өөрөө төлнө.
+export async function phoneOrder({ env, user, body }) {
+  const v = validate(body, { phone: { required: true }, name: { max: 120 }, address: { required: true, max: 300 } })
+  const phone = normPhone(v.phone) || fail(422, 'Утасны дугаар буруу байна.', { phone: '8 оронтой дугаар оруулна уу.' })
+  await env.DB.prepare('INSERT INTO users (id,phone,name,created_at) VALUES (?,?,?,?) ON CONFLICT(phone) DO UPDATE SET name=COALESCE(name,excluded.name)').bind(newId(), phone, v.name, now()).run()
+  const target = await env.DB.prepare("SELECT * FROM users WHERE phone=? AND role='customer'").bind(phone).first() || fail(409, 'Энэ дугаар ажилтнаар бүртгэлтэй байна.')
+  const order = await createOrder({ env, user: target, body: { address: v.address, items: body.items } })
+  await audit(env, user, 'phone_order', order.id).run()
+  return order
+}
 export async function updateOrder({ env, user, params, body }) {
   const v = validate(body, { status: { required: true, oneOf: ['preparing', 'shipping', 'delivered', 'cancelled'] }, delivery_note: { max: 500 } })
   const s = await settings(env), percent = Number(s.reward_percent), stmts = [env.DB.prepare("UPDATE orders SET status=?,delivery_note=? WHERE id=? AND status IN ('preparing','shipping')").bind(v.status, v.delivery_note, params[0])]
@@ -60,8 +70,8 @@ export async function adminStock({ env }) {
   return { items, demand }
 }
 export async function quoteStock({ env, user, params, body }) {
-  const v = validate(body, { action: { required: true, oneOf: ['quote', 'reject', 'issue'] }, unit_price: { type: 'int', min: 1, max: 1e9, required: body.action === 'quote' }, note: { max: 500, required: body.action === 'reject' } })
-  if (v.action === 'quote') await mustChange(env.DB.prepare("UPDATE stock_requests SET unit_price=?1,total=?1*qty,deposit=(?1*qty+1)/2,admin_note=?2,status='quoted' WHERE id=?3 AND status='waiting_quote'").bind(v.unit_price, v.note, params[0]))
+  const v = validate(body, { action: { required: true, oneOf: ['quote', 'reject', 'issue'] }, unit_price: { type: 'int', min: 1, max: 1e9, required: body.action === 'quote' }, part: { max: 120 }, note: { max: 500, required: body.action === 'reject' } })
+  if (v.action === 'quote') await mustChange(env.DB.prepare("UPDATE stock_requests SET part=COALESCE(?4,part),unit_price=?1,total=?1*qty,deposit=(?1*qty+1)/2,admin_note=?2,status='quoted' WHERE id=?3 AND status='waiting_quote'").bind(v.unit_price, v.note, params[0], v.part))
   if (v.action === 'reject') await mustChange(env.DB.prepare("UPDATE stock_requests SET status='rejected',admin_note=? WHERE id=? AND status='waiting_quote'").bind(v.note, params[0]))
   if (v.action === 'issue') await mustChange(env.DB.prepare("UPDATE stock_requests SET status='issued' WHERE id=? AND status='reserved'").bind(params[0]))
   await audit(env, user, 'stock_' + v.action, params[0]).run()
@@ -186,9 +196,10 @@ export async function saveSettings({ env, user, body }) {
   const v = validate(body, {
     emergency_deposit: { required: true, type: 'int', min: 180000, max: 1e8 }, consult_rate: { required: true, type: 'int', min: 1, max: 1e8 }, lift_bonus: { required: true, type: 'int', min: 1, max: 1e8 },
     reward_enabled: { required: true, oneOf: ['0', '1'] }, reward_percent: { required: true, type: 'int', min: 1, max: 50 }, reward_threshold: { required: true, type: 'int', min: 0, max: 1e10 }, reward_max_use: { required: true, type: 'int', min: 1, max: 90 }, registry_target: { required: true, type: 'int', min: 1, max: 1e6 },
+    contact_phone: { max: 20, pattern: /^[+\d\s-]{6,20}$/, message: 'Утасны дугаар буруу байна.' },
     consult_min_level: { required: true, oneOf: LEVELS }, consult_notice: { required: true, max: 1000 }, contract_required_fields: { required: true, max: 200, pattern: /^(name|phone|email|org|regno)(,\s*(name|phone|email|org|regno))*$/, message: 'name,phone,email,org,regno-оос таслалаар.' }, contract_template: { required: true, max: 50000 }
   })
-  await env.DB.batch([...Object.entries(v).map(([k, x]) => env.DB.prepare('INSERT INTO settings (key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=?2').bind(k, String(x))), audit(env, user, 'settings', null)])
+  await env.DB.batch([...Object.entries(v).map(([k, x]) => env.DB.prepare('INSERT INTO settings (key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=?2').bind(k, String(x ?? ''))), audit(env, user, 'settings', null)])
   return { ok: true }
 }
 
