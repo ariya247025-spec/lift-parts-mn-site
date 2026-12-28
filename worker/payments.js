@@ -18,16 +18,16 @@ const SETTLE = {
 const get = (env, id) => env.DB.prepare('SELECT * FROM payments WHERE id=?').bind(id).first()
 
 let tokenCache = null
-async function qpay(env, path, body) {
+async function qpay(env, path, body, method = 'POST') {
   const base = env.QPAY_BASE_URL || 'https://merchant.qpay.mn'
   if (!tokenCache || tokenCache.until < now()) {
     const r = await fetch(base + '/v2/auth/token', { method: 'POST', headers: { authorization: 'Basic ' + btoa(`${env.QPAY_USERNAME}:${env.QPAY_PASSWORD}`) } })
     if (!r.ok) { console.error('QPay token', r.status); fail(502, 'QPay холболт амжилтгүй боллоо. Дахин оролдоно уу.') }
     tokenCache = { value: (await r.json()).access_token, until: now() + 5 * 6e4 }
   }
-  const r = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tokenCache.value }, body: JSON.stringify(body) })
+  const r = await fetch(base + path, { method, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tokenCache.value }, body: body && JSON.stringify(body) })
   if (!r.ok) { if (r.status === 401) tokenCache = null; console.error('QPay', path, r.status); fail(502, 'QPay холболт амжилтгүй боллоо. Дахин оролдоно уу.') }
-  return r.json()
+  return method === 'DELETE' ? null : r.json()
 }
 
 function view(p) {
@@ -69,6 +69,16 @@ async function verifyQpay(env, p) {
   const r = await qpay(env, '/v2/payment/check', { object_type: 'INVOICE', object_id: p.invoice_id, offset: { page_number: 1, page_limit: 100 } })
   if (Number(r.paid_amount || 0) >= p.amount) { await settle(env, p); return get(env, p.id) }
   return p
+}
+// Цуцлахын өмнө нэхэмжлэлийг хаана: дараа нь төлөгдөж мөнгө гацахаас сэргийлнэ.
+export async function closeInvoice(env, kind, ref) {
+  let p = await env.DB.prepare('SELECT * FROM payments WHERE kind=? AND ref_id=?').bind(kind, ref).first()
+  if (!p) return
+  p = await verifyQpay(env, p)
+  if (p.status === 'paid') fail(409, 'Төлбөр төлөгдсөн байна. Админтай холбогдоно уу.')
+  if (p.provider === 'qpay' && p.claimed_at && !p.invoice_id) fail(409, 'Нэхэмжлэл үүсэж байна. Түр хүлээгээд дахин оролдоно уу.')
+  if (p.invoice_id) await qpay(env, '/v2/invoice/' + p.invoice_id, null, 'DELETE')
+  await env.DB.prepare("DELETE FROM payments WHERE id=? AND status='pending'").bind(p.id).run()
 }
 export async function checkPayment({ env, user, params }) {
   const p = await get(env, params[0])

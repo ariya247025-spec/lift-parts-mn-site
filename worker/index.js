@@ -4,6 +4,8 @@ import { checkPayment, demoPay, qpayCallback, startPayment } from './payments.js
 import { legacy } from './legacy.js'
 import * as c from './customer.js'
 import * as s from './staff.js'
+import { research, track } from './research.js'
+import * as g from './registry.js'
 
 const ASSETS = __ASSETS__ // eslint-disable-line no-undef -- build-worker.mjs орлуулна
 const textTypes = {
@@ -26,7 +28,7 @@ const routes = [
 
   ['PUT', '/api/profile', C, c.saveProfile],
   ['GET', '/api/lifts', C, c.listLifts], ['POST', '/api/lifts', C, c.createLift], ['PUT', '/api/lifts/:id', C, c.updateLift], ['POST', '/api/lifts/:id/submit', C, c.submitLift],
-  ['GET', '/api/orders', C, c.listOrders], ['POST', '/api/orders', C, c.createOrder],
+  ['GET', '/api/orders', C, c.listOrders], ['POST', '/api/orders', C, c.createOrder], ['POST', '/api/orders/:id/cancel', C, c.cancelOrder], ['GET', '/api/rewards', C, c.rewards],
   ['GET', '/api/stock', C, c.listStock], ['POST', '/api/stock', C, c.createStock],
   ['GET', '/api/emergencies', C, c.listEmergencies], ['POST', '/api/emergencies', C, c.createEmergency], ['POST', '/api/emergencies/:id/rate', C, c.rateEmergency],
   ['GET', '/api/messages', C, c.messages], ['POST', '/api/messages', C, c.sendMessage],
@@ -35,6 +37,8 @@ const routes = [
   ['GET', '/api/receipts', C, c.listReceipts], ['POST', '/api/receipts', C, c.createReceipt],
   ['POST', '/api/payments', C, startPayment], ['POST', '/api/payments/:id/check', C, checkPayment], ['POST', '/api/payments/:id/demo', C, demoPay],
 
+  ['POST', '/api/events', ANY, track], ['GET', '/api/admin/research', A, research],
+  ['POST', '/api/survey', ['engineer', 'admin'], g.addSurvey], ['POST', '/api/admin/survey', A, g.importSurvey], ['GET', '/api/admin/registry', A, g.registry], ['GET', '/api/admin/registry-csv', A, g.exportCsv],
   ['GET', '/api/engineer/jobs', G, s.engineerJobs], ['POST', '/api/engineer/emergencies/:id', G, s.engineerEmergency], ['POST', '/api/engineer/consults/:id', G, s.engineerConsult],
 
   ['GET', '/api/admin/overview', A, s.overview], ['GET', '/api/admin/sales', A, s.sales],

@@ -8,11 +8,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const PORT = 8798, B = `http://localhost:${PORT}/api`, dir = mkdtempSync(join(tmpdir(), 'lp-')), W = 'node_modules/wrangler/bin/wrangler.js'
-let srv, sms, paid = 0, invoices = 0
+let srv, sms, paid = 0, invoices = 0, removed = 0
 const mock = createServer((q, r) => {
   let b = ''; q.on('data', x => { b += x }); q.on('end', () => {
     const out = q.url === '/sms' ? (sms = JSON.parse(b), {}) : q.url === '/v2/auth/token' ? { access_token: 't' }
-      : q.url === '/v2/invoice' ? (invoices++, { invoice_id: 'inv', qr_image: 'AAAA', urls: [{ name: 'Bank', link: 'bank://x' }] }) : { paid_amount: paid }
+      : q.url === '/v2/invoice' ? (invoices++, { invoice_id: 'inv', qr_image: 'AAAA', urls: [{ name: 'Bank', link: 'bank://x' }] }) : q.method === 'DELETE' ? (removed++, {}) : { paid_amount: paid }
     r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(out))
   })
 })
@@ -43,4 +43,8 @@ test('SMS код ил гарахгүй; QPay-г серверээс баталг�
   assert.equal((await c('GET', '/orders')).data[0].status, 'awaiting_payment')
   paid = 60000; await fetch(`${B}/qpay/callback?payment=${p.id}`); await fetch(`${B}/qpay/callback?payment=${p.id}`)
   assert.equal((await c('GET', '/orders')).data[0].status, 'preparing')
+  // Цуцлахад нэхэмжлэл хаагдана; төлөгдсөн бол цуцлахгүй.
+  const again = async () => { const x = (await c('POST', '/orders', { address: 'x', items: [{ id: 'demo-4', qty: 1 }] })).data; await c('POST', '/payments', { kind: 'order', ref_id: x.id }); return x.id }
+  paid = 0; assert.equal((await c('POST', `/orders/${await again()}/cancel`, {})).status, 200); assert.equal(removed, 1)
+  const last = await again(); paid = 60000; assert.equal((await c('POST', `/orders/${last}/cancel`, {})).status, 409)
 })

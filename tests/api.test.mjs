@@ -132,6 +132,46 @@ test('гэрээ, баримт', async () => {
   const [x] = await admin.ok('GET', '/admin/receipts'); assert.equal((await admin('POST', '/admin/receipts/' + x.id, { action: 'issue', ebarimt_no: '1'.repeat(33) })).status, 409)
   await admin.ok('POST', '/admin/receipts/' + x.id, { action: 'match' }); await admin.ok('POST', '/admin/receipts/' + x.id, { action: 'issue', ebarimt_no: '1'.repeat(33) })
 })
+test('урамшуулал: олгох, ашиглах, буцаах', async () => {
+  const s = await admin.ok('GET', '/admin/settings'), shop = client(); await shop.login('99667788')
+  const buy = (qty, extra) => shop('POST', '/orders', { address: 'x', items: [{ id: 'demo-4', qty }], ...extra })
+  const deliver = async id => { const p = await shop.ok('POST', '/payments', { kind: 'order', ref_id: id }); await shop.ok('POST', `/payments/${p.id}/demo`, {}); await admin.ok('POST', '/admin/orders/' + id, { status: 'delivered' }) }
+  const bal = async () => (await shop.ok('GET', '/rewards')).balance
+  await deliver((await buy(20)).data.id); assert.equal(await bal(), 0) // унтраалттай
+  await admin.ok('PUT', '/admin/settings', { ...s, reward_enabled: '1', reward_threshold: '1500000' })
+  await deliver((await buy(1)).data.id); assert.equal(await bal(), 0) // босго хүрээгүй: 1,260,000
+  await deliver((await buy(5)).data.id); assert.equal(await bal(), 30000) // 1,560,000 → 300,000-ийн 10%
+  const both = await Promise.all([buy(10, { use_bonus: '1' }), buy(10, { use_bonus: '1' })])
+  assert.equal(both.filter(r => r.data?.discount === 30000).length, 1); assert.equal(await bal(), 0)
+  const used = both.find(r => r.data?.discount === 30000).data; assert.equal(used.total, 570000)
+  assert.equal((await cust('POST', `/orders/${used.id}/cancel`, {})).status, 409)
+  await shop.ok('POST', '/payments', { kind: 'order', ref_id: used.id })
+  await shop.ok('POST', `/orders/${used.id}/cancel`, {}); assert.equal(await bal(), 30000)
+  assert.equal((await shop('POST', `/orders/${used.id}/cancel`, {})).status, 409); assert.equal(await bal(), 30000)
+  assert.equal((await buy(1, { use_bonus: '1' })).data.discount, 12000) // 60,000-ийн 20%
+  await admin.ok('PUT', '/admin/settings', s)
+})
+test('лифтний сан', async () => {
+  const row = { district: 'Баянгол', address: '1-р байр', label: 'L1', brand: 'Hyundai', lift_type: 'passenger', made_year: '2012', source: 'Туршилт' }
+  assert.equal((await cust('POST', '/survey', row)).status, 403); assert.equal((await eng('GET', '/admin/registry')).status, 403)
+  await eng.ok('POST', '/survey', row); assert.equal((await eng('POST', '/survey', row)).status, 409)
+  const bad = await admin('POST', '/admin/survey', { rows: [{ ...row, label: 'L9' }, { ...row, lift_type: 'x' }] }); assert.equal(bad.status, 422); assert.match(bad.data.error, /2-р мөр/)
+  assert.deepEqual(await admin.ok('POST', '/admin/survey', { rows: [row, { ...row, label: 'L2', brand: '=cmd' }] }), { added: 1, skipped: 1 })
+  const r = await admin.ok('GET', '/admin/registry'); assert.equal(r.survey, 2); assert.equal(r.total, 12); assert.ok(r.brands.some(b => b.name === 'Hyundai')); assert.ok(r.parts.length)
+  const login = await fetch(B + '/api/otp', { method: 'POST', body: '{"phone":"99000001"}' }).then(x => x.json())
+  const ck = (await fetch(B + '/api/login', { method: 'POST', body: JSON.stringify({ phone: '99000001', code: login.demo_code }) })).headers.get('set-cookie').split(';')[0]
+  const csv = await fetch(B + '/api/admin/registry-csv', { headers: { cookie: ck } }).then(x => x.text()); assert.match(csv, /"'=cmd"/); assert.doesNotMatch(csv, /9911/)
+})
+test('судалгаа нэргүй', async () => {
+  const ev = (c, sid, type, value) => c('POST', '/events', { sid: `00000000-0000-4000-8000-00000000000${sid}`, type, value })
+  for (const s of [1, 2]) { await ev(client(), s, 'page', 'catalog'); await ev(client(), s, 'search_empty', 'гинж 9911-2233') }
+  await ev(client(), 1, 'search_empty', 'гинж 9911-2233'); await ev(cust, 3, 'add', 'ролик'); await ev(admin, 4, 'page', 'catalog')
+  assert.equal((await ev(client(), 5, 'hack', 'x')).status, 422)
+  assert.equal((await cust('GET', '/admin/research')).status, 403)
+  const r = await admin.ok('GET', '/admin/research?days=30')
+  assert.deepEqual(r.visits, { visits: 3, catalog: 2, carted: 1, cart: 0 }); assert.deepEqual(r.missing, [{ name: 'гинж …', count: 2 }])
+  assert.equal(r.loyalty.repeat, 1); assert.equal(r.months.length, 1)
+})
 test('хуучин API хэвээр', async () => {
   const photo = 'data:image/png;base64,' + PNG.toString('base64'), g = client()
   const r = await g('POST', '/reserves', { customer: 'Хуучин', phone: '99', lift: 'L', part: 'Ролик', qty: 1, photos: [photo, photo, photo] })

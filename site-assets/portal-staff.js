@@ -1,5 +1,5 @@
 // Админ болон инженерийн харагдац. Эрхийг сервер шалгана; энд зөвхөн дэлгэц.
-import { api, box, bubbles, CONSULT, CONTRACT, CTYPE, date, E, EMERGENCY, field, fileLink, form, LIFT, list, locate, mapLink, money, note, ORDER, photos, pill, RECEIPT, short, STOCK, upload } from './portal-ui.js'
+import { api, box, extras, PLACES, pickBrand, pickPlace, pickType, TYPE, bubbles, CONSULT, CONTRACT, CTYPE, date, E, EMERGENCY, field, fileLink, form, LIFT, list, locate, mapLink, money, note, ORDER, photos, pill, RECEIPT, short, STOCK, upload } from './portal-ui.js'
 
 const LEVEL = { none: 'Заагаагүй', professional: 'Мэргэшсэн инженер', consulting: 'Зөвлөх инженер' }
 const who = r => `<p>👤 <b>${E(r.customer || 'Нэргүй')}</b>${r.org ? ' · ' + E(r.org) : ''} · <a href="tel:${E(r.phone)}">${E(r.phone)}</a></p>`
@@ -9,9 +9,13 @@ const engineers = async () => (await api('/admin/staff')).filter(x => x.role ===
 const pick = items => field('Инженер', 'engineer_id', { options: [['', items.length ? 'Сонгоно уу' : 'Эхлээд инженер бүртгэнэ үү'], ...items.map(e => [e.id, `${e.name} · ${LEVEL[e.cert_level]}`])], req: true })
 const KIND = { order: 'Сэлбэг', stock: 'Нөөцийн урьдчилгаа', emergency: 'Дуудлагын урьдчилгаа', emergency_final: 'Дуудлагын үлдэгдэл', consult: 'Зөвлөгөө' }
 
+const surveyForm = () => form('survey', `<div class="grid2">${pickPlace()}${field('Хаяг, байр', 'address', { req: true })}${field('Лифтний дугаар', 'label', { ph: '1-р орц, L1' })}${pickBrand()}${field('Загвар', 'model')}${pickType()}${extras({})}</div>${field('Мэдээллийн эх сурвалж', 'source', { ph: 'Газар дээр үзсэн, СӨХ-оос авсан…', req: true })}`, 'Санд нэмэх')
+const bars = (rows, name = x => x) => { const max = Math.max(1, ...rows.map(r => r.count)); return rows.length ? rows.map(r => `<div style="margin:10px 0"><div class="split"><span>${E(name(r.name) || 'Заагаагүй')}</span><b>${r.count}</b></div><div class="progress"><i style="width:${r.count / max * 100}%"></i></div></div>`).join('') : '<p>Өгөгдөл алга.</p>' }
+const COLUMNS = ['district', 'address', 'label', 'brand', 'model', 'lift_type', 'made_year', 'floors', 'capacity_kg', 'source']
+
 export const staffMenu = {
-  admin: [['overview', '📊', 'Самбар'], ['a-emergency', '🚨', 'Яаралтай дуудлага'], ['a-orders', '🚚', 'Захиалга'], ['a-stock', '📦', 'Нөөцийн хүсэлт'], ['a-lifts', '🛗', 'Лифт баталгаажуулах'], ['a-chats', '💬', 'Асуулт, чат'], ['a-consults', '🎓', 'Зөвлөгөө'], ['a-contracts', '📄', 'Гэрээ'], ['a-receipts', '🧾', 'Баримт'], ['a-products', '🧰', 'Каталог'], ['a-faults', '🔎', 'Алдааны код'], ['a-legacy', '🗄️', 'Хуучин хүсэлт'], ['a-staff', '👷', 'Инженерүүд'], ['a-settings', '⚙️', 'Тохиргоо']],
-  engineer: [['jobs', '📍', 'Миний ажлууд']]
+  admin: [['overview', '📊', 'Самбар'], ['a-emergency', '🚨', 'Яаралтай дуудлага'], ['a-orders', '🚚', 'Захиалга'], ['a-stock', '📦', 'Нөөцийн хүсэлт'], ['a-lifts', '🛗', 'Лифт баталгаажуулах'], ['a-registry', '🗂️', 'Лифтний сан'], ['a-research', '📈', 'Зах зээлийн судалгаа'], ['a-chats', '💬', 'Асуулт, чат'], ['a-consults', '🎓', 'Зөвлөгөө'], ['a-contracts', '📄', 'Гэрээ'], ['a-receipts', '🧾', 'Баримт'], ['a-products', '🧰', 'Каталог'], ['a-faults', '🔎', 'Алдааны код'], ['a-legacy', '🗄️', 'Хуучин хүсэлт'], ['a-staff', '👷', 'Инженерүүд'], ['a-settings', '⚙️', 'Тохиргоо']],
+  engineer: [['jobs', '📍', 'Миний ажлууд'], ['survey', '🗂️', 'Лифт бүртгэх']]
 }
 export const staffPages = {
   admin: {
@@ -26,6 +30,23 @@ export const staffPages = {
     },
     async 'a-lifts'() {
       return box('Лифт баталгаажуулах', list(await api('/admin/lifts'), l => `<div class="listitem"><div class="row"><strong>${E(l.name)}</strong>${pill(LIFT[l.status])}</div>${who(l)}<p>${E(l.address)}<br>${E(l.brand)} ${E(l.model)} · Тросс ${l.rope_diameter} мм × ${l.rope_length} м</p>${photos([l.cabinet_file, l.door_file, l.cabin_file])}${l.status === 'pending' ? yesNo('aLift', l.id) : ''}</div>`, 'Хүсэлт алга.'))
+    },
+    async 'a-registry'() {
+      const r = await api('/admin/registry'), pc = r.total / r.target * 100
+      return box('Монголын лифтний нэгдсэн сан', `<div class="price">${r.total.toLocaleString('en-US')} / ${r.target.toLocaleString('en-US')}</div><div class="progress" style="margin:8px 0"><i style="width:${Math.min(100, pc)}%"></i></div><p>Зорилтын ${pc.toFixed(1)}% · Судалгаагаар ${r.survey} · Харилцагчийн ${r.total - r.survey}, үүнээс баталгаажсан ${r.approved}</p><p class="subtle">Зорилтот тоог Тохиргооноос өөрчилнө. Харилцагч болон судалгаагаар нэг лифт хоёр удаа орсон байж болно.</p><a class="linkbtn" href="/api/admin/registry-csv">⬇ Excel (CSV) татах</a>`)
+        + `<div class="grid2">${box('Брэнд', bars(r.brands))}${box('Төрөл', bars(r.types, x => TYPE[x]))}${box('Дүүрэг / аймаг', bars(r.districts))}${box('Үйлдвэрлэсэн он', bars(r.years))}</div>`
+        + box('Брэнд бүрд хэрэгтэй сэлбэг', '<p>Юуг нөөцлөхөө эндээс харна.</p>' + list(r.parts, p => `<div class="listitem split"><span><b>${E(p.part)}</b><br><span class="subtle">${E(p.brand || 'Лифт заагаагүй')}</span></span><span>Авсан ${p.bought} · Асуусан ${p.asked}</span></div>`, 'Өгөгдөл алга.'))
+        + box('Лифт нэмэх', surveyForm())
+        + box('Excel-ээс олноор оруулах', `<p>Дараах дарааллаар 10 багана бэлдээд хуулж тавина (толгой мөргүй, 500 хүртэл мөр):</p><p class="subtle">Дүүрэг/аймаг, хаяг, лифтний дугаар, брэнд, загвар, төрөл, он, давхар, даац, эх сурвалж</p><p class="subtle">Төрөл: ${Object.values(TYPE).join(', ')}. Дүүргийн нэр: ${PLACES.slice(0, 9).join(', ')}…</p>` + form('surveyImport', field('Мөрүүд', 'text', { area: true, req: true }), 'Оруулах'))
+    },
+    async 'a-research'(days) {
+      const r = await api('/admin/research?days=' + (days || 30)), v = r.visits, pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '—', who = { individual: 'Хувь хүн', professional: 'Мэргэжлийн ажилтан', organization: 'СӨХ / байгууллага' }
+      const tabs = `<div class="tabs">${[[30, '30 хоног'], [90, '90 хоног'], [365, '1 жил']].map(([d, t]) => `<button class="${r.days === d ? '' : 'secondary'} small" data-page="a-research" data-arg="${d}">${t}</button>`).join('')}</div>`
+      return box('Зах зээл, хэрэглэгчийн зан төлөв', tabs + `<div class="cards"><div class="metric"><span>Дундаж захиалга</span><strong>${money(Math.round(r.orders.average))}</strong></div><div class="metric"><span>Дахин авсан харилцагч (нийт хугацаа)</span><strong>${pct(r.loyalty.repeat, r.loyalty.buyers)}</strong></div><div class="metric"><span>Захиалгаа төлсөн</span><strong>${pct(r.orders.paid, r.orders.created)}</strong></div></div>${v.visits < 100 ? note('Зочлолт 100-аас цөөн тул хувь, чиг хандлага одоогоор найдваргүй.') : ''}`)
+        + box('Хаана орхиж байна', '<p>Зочлолтын тоо. Худалдан авсан тоог захиалгаар тооцов.</p>' + bars([{ name: 'Сайтад орсон', count: v.visits }, { name: 'Каталог үзсэн', count: v.catalog }, { name: 'Сагсалсан', count: v.carted }, { name: 'Сагсаа нээсэн', count: v.cart }, { name: 'Захиалсан', count: r.orders.created }, { name: 'Төлсөн', count: r.orders.paid }]))
+        + `<div class="grid2">${box('Хайгаад олоогүй', '<p>Каталогт нэмэх сэлбэг.</p>' + bars(r.missing))}${box('Их хайсан', bars(r.search))}${box('Их сагсалсан', bars(r.added))}${box('Үнэ асуусан', bars(r.asked))}${box('Сангаас олдоогүй алдааны код', '<p>Гарын авлагаас нэмэх код.</p>' + bars(r.codesMissing))}${box('Их гардаг алдааны код', bars(r.codes))}</div>`
+        + box('Сар бүрийн чиг хандлага', list(r.months, m => `<div class="listitem split"><b>${E(m.month)}</b><span>${money(m.amount)} · ${m.orders} захиалга · ${m.requests} ш нөөцийн хүсэлт</span></div>`, 'Өгөгдөл алга.'))
+        + box('Хэн худалдан авч байна', list(r.segments, s => `<div class="listitem split"><b>${who[s.name] || 'Төрлөө заагаагүй'}</b><span>${s.count} захиалга · дундаж ${money(s.average)}</span></div>`, 'Өгөгдөл алга.'))
     },
     async 'a-orders'() {
       return box('Захиалга, хүргэлт', list(await api('/admin/orders'), o => `<div class="listitem"><div class="row"><strong>${short(o.id)} · ${money(o.total)}</strong>${pill(ORDER[o.status])}</div>${who(o)}<p>${o.items.map(i => `${E(i.name)} × ${i.qty}`).join(', ')}<br>📍 ${E(o.address)}</p>${['preparing', 'shipping'].includes(o.status) ? form('aOrder', field('Төлөв', 'status', { value: o.status, options: Object.entries(ORDER).filter(([k]) => k !== 'awaiting_payment').map(([k, v]) => [k, v[0]]) }) + field('Харилцагчид харагдах тайлбар', 'delivery_note', { value: o.delivery_note }), 'Шинэчлэх', { id: o.id }) : ''}</div>`, 'Төлөгдсөн захиалга алга.') + note('Цуцалсан захиалгын буцаан олголтыг QPay/банкаар тусад нь хийнэ.'))
@@ -75,10 +96,11 @@ export const staffPages = {
     },
     async 'a-settings'() {
       const s = await api('/admin/settings')
-      return box('Тохиргоо', form('aSettings', `<div class="grid2">${field('Дуудлагын урьдчилгаа (₮)', 'emergency_deposit', { type: 'number', value: s.emergency_deposit, req: true })}${field('Зөвлөгөөний тариф (₮/цаг)', 'consult_rate', { type: 'number', value: s.consult_rate, req: true })}${field('Лифт бүртгэлийн бонус (₮)', 'lift_bonus', { type: 'number', value: s.lift_bonus, req: true })}${field('Зөвлөгөө өгөх доод эрх', 'consult_min_level', { value: s.consult_min_level, options: Object.entries(LEVEL) })}</div>${field('Зөвлөгөөний эрх зүйн анхааруулга', 'consult_notice', { area: true, value: s.consult_notice, req: true })}${field('Гэрээнд шаардах талбар', 'contract_required_fields', { value: s.contract_required_fields, hint: 'name, phone, email, org, regno', req: true })}${field('Гэрээний эх загвар', 'contract_template', { area: true, value: s.contract_template, attrs: 'style="min-height:320px"', hint: '{{name}} {{phone}} {{email}} {{org}} {{regno}} {{date}} {{lifts}}', req: true })}`, 'Хадгалах'))
+      return box('Тохиргоо', form('aSettings', `<div class="grid2">${field('Дуудлагын урьдчилгаа (₮)', 'emergency_deposit', { type: 'number', value: s.emergency_deposit, req: true })}${field('Зөвлөгөөний тариф (₮/цаг)', 'consult_rate', { type: 'number', value: s.consult_rate, req: true })}${field('Лифт бүртгэлийн бонус (₮)', 'lift_bonus', { type: 'number', value: s.lift_bonus, req: true })}${field('Худалдан авалтын урамшуулал', 'reward_enabled', { value: s.reward_enabled, options: [['0', 'Унтраалттай'], ['1', 'Идэвхтэй']] })}${field('Урамшууллын хувь (%)', 'reward_percent', { type: 'number', value: s.reward_percent, req: true })}${field('Эхлэх нийт худалдан авалт (₮)', 'reward_threshold', { type: 'number', value: s.reward_threshold, req: true })}${field('Нэг захиалгад ашиглах дээд хувь (%)', 'reward_max_use', { type: 'number', value: s.reward_max_use, req: true })}${field('Лифтний сангийн зорилтот тоо', 'registry_target', { type: 'number', value: s.registry_target, req: true })}${field('Зөвлөгөө өгөх доод эрх', 'consult_min_level', { value: s.consult_min_level, options: Object.entries(LEVEL) })}</div>${field('Зөвлөгөөний эрх зүйн анхааруулга', 'consult_notice', { area: true, value: s.consult_notice, req: true })}${field('Гэрээнд шаардах талбар', 'contract_required_fields', { value: s.contract_required_fields, hint: 'name, phone, email, org, regno', req: true })}${field('Гэрээний эх загвар', 'contract_template', { area: true, value: s.contract_template, attrs: 'style="min-height:320px"', hint: '{{name}} {{phone}} {{email}} {{org}} {{regno}} {{date}} {{lifts}}', req: true })}`, 'Хадгалах'))
     }
   },
   engineer: {
+    survey: () => box('Лифтний санд бүртгэх', '<p>Очсон газрынхаа лифтийг бүртгэнэ. Утас, хувь хүний нэр бүү оруулаарай.</p>' + surveyForm()),
     async jobs() {
       const d = await api('/engineer/jobs')
       return box('Дуудлага', list(d.emergencies, r => `<div class="listitem"><div class="row"><strong>${short(r.id)} · ${E(r.brand)} ${E(r.code)}</strong>${pill(EMERGENCY[r.status])}</div>${who(r)}<p>${E(r.description)}<br>📍 ${E(r.address)}</p>${mapLink(r.lat, r.lng, 'Газрын зураг')}
@@ -91,6 +113,18 @@ export const staffPages = {
 
 const post = (path, msg = 'Хадгаллаа.') => async (v, key, id) => { await api(path + (id ? '/' + id : ''), 'POST', v, key); return msg }
 export const staffForms = {
+  survey: post('/survey', 'Санд нэмэгдлээ.'),
+  async surveyImport(v, key) {
+    const names = Object.fromEntries(Object.entries(TYPE).map(([k, t]) => [t.toLowerCase(), k]))
+    const rows = v.text.split(/\r?\n/).filter(l => l.trim()).map((line, i) => {
+      const c = line.split('\t').map(x => x.trim())
+      if (c.length !== 10) throw new Error(`${i + 1}-р мөр ${c.length} баганатай байна. Excel-ээс 10 баганыг хуулна уу.`)
+      if (!PLACES.includes(c[0])) throw new Error(`${i + 1}-р мөр: “${c[0]}” дүүрэг/аймгийн нэрийг шалгана уу.`)
+      return { ...Object.fromEntries(COLUMNS.map((k, j) => [k, c[j]])), lift_type: names[c[5].toLowerCase()] || c[5] }
+    })
+    const r = await api('/admin/survey', 'POST', { rows }, key)
+    return `${r.added} лифт нэмэгдлээ${r.skipped ? `, ${r.skipped} давхардсаныг алгаслаа` : ''}.`
+  },
   aLift: post('/admin/lifts'), aOrder: post('/admin/orders'), aStock: post('/admin/stock'), aEmergency: post('/admin/emergencies'), aConsult: post('/admin/consults', 'Хуваариллаа.'),
   aReply: post('/admin/chats', 'Хариулт илгээлээ.'), aContract: post('/admin/contracts'), aReceipt: post('/admin/receipts'), aProduct: post('/admin/products'), aFault: post('/admin/faults'), aStaff: post('/admin/staff'),
   async aSettings(v) { await api('/admin/settings', 'PUT', v); return 'Хадгаллаа.' },

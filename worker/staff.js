@@ -1,5 +1,5 @@
 import { audit, fail, mustChange, newId, normBrand, normCode, normPhone, now, ownFiles, settings, validate } from './lib.js'
-import { all, contractState, withItems } from './customer.js'
+import { all, contractState, refundBonus, withItems } from './customer.js'
 
 const cust = 'u.name customer,u.phone,u.org'
 export async function overview({ env }) {
@@ -43,7 +43,13 @@ export async function saveProduct({ env, user, body }) {
 export const adminOrders = async ({ env }) => withItems(env, await all(env.DB.prepare(`SELECT o.*,${cust} FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status<>'awaiting_payment' ORDER BY o.created_at DESC LIMIT 200`)))
 export async function updateOrder({ env, user, params, body }) {
   const v = validate(body, { status: { required: true, oneOf: ['preparing', 'shipping', 'delivered', 'cancelled'] }, delivery_note: { max: 500 } })
-  await mustChange(env.DB.prepare("UPDATE orders SET status=?,delivery_note=? WHERE id=? AND status IN ('preparing','shipping')").bind(v.status, v.delivery_note, params[0]))
+  const s = await settings(env), percent = Number(s.reward_percent), stmts = [env.DB.prepare("UPDATE orders SET status=?,delivery_note=? WHERE id=? AND status IN ('preparing','shipping')").bind(v.status, v.delivery_note, params[0])]
+  // Урамшуулал хүргэгдсэн үед л, захиалга бүрт нэг удаа (UNIQUE user_id+reason).
+  if (v.status === 'delivered' && s.reward_enabled === '1') stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO bonuses (id,user_id,reason,amount,created_at)
+    SELECT ?1,user_id,'order:'||id,total*?2/100,?3 FROM orders o WHERE id=?4 AND status='delivered' AND total*?2/100>0 AND (SELECT SUM(total) FROM orders WHERE user_id=o.user_id AND status='delivered')>=?5`).bind(newId(), percent, now(), params[0], Number(s.reward_threshold)))
+  if (v.status === 'cancelled') stmts.push(refundBonus(env, params[0]))
+  const [r] = await env.DB.batch(stmts)
+  if (!r.meta.changes) fail(409, 'Төлөв өөрчлөгдсөн байна. Хуудсаа шинэчилнэ үү.')
   await audit(env, user, 'order_' + v.status, params[0]).run()
   return { ok: true }
 }
@@ -179,6 +185,7 @@ export const getSettings = ({ env }) => settings(env)
 export async function saveSettings({ env, user, body }) {
   const v = validate(body, {
     emergency_deposit: { required: true, type: 'int', min: 180000, max: 1e8 }, consult_rate: { required: true, type: 'int', min: 1, max: 1e8 }, lift_bonus: { required: true, type: 'int', min: 1, max: 1e8 },
+    reward_enabled: { required: true, oneOf: ['0', '1'] }, reward_percent: { required: true, type: 'int', min: 1, max: 50 }, reward_threshold: { required: true, type: 'int', min: 0, max: 1e10 }, reward_max_use: { required: true, type: 'int', min: 1, max: 90 }, registry_target: { required: true, type: 'int', min: 1, max: 1e6 },
     consult_min_level: { required: true, oneOf: LEVELS }, consult_notice: { required: true, max: 1000 }, contract_required_fields: { required: true, max: 200, pattern: /^(name|phone|email|org|regno)(,\s*(name|phone|email|org|regno))*$/, message: 'name,phone,email,org,regno-оос таслалаар.' }, contract_template: { required: true, max: 50000 }
   })
   await env.DB.batch([...Object.entries(v).map(([k, x]) => env.DB.prepare('INSERT INTO settings (key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=?2').bind(k, String(x))), audit(env, user, 'settings', null)])

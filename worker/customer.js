@@ -1,3 +1,5 @@
+import { TYPES } from './registry.js'
+import { closeInvoice } from './payments.js'
 import { fail, mustChange, newId, normBrand, normCode, now, ownFiles, rateLimit, settings, validate } from './lib.js'
 
 const all = async stmt => (await stmt.all()).results
@@ -69,8 +71,10 @@ const liftSpec = {
   rope_diameter: { type: 'number', min: 1, max: 50 }, rope_length: { type: 'number', min: 1, max: 5000 },
   cabinet_file: {}, door_file: {}, cabin_file: {}
 }
+const needed = Object.keys(liftSpec) // бонус авахад заавал
+Object.assign(liftSpec, { lift_type: { oneOf: TYPES }, district: { max: 80 }, made_year: { type: 'int', min: 1950, max: 2100 }, floors: { type: 'int', min: 1, max: 200 }, capacity_kg: { type: 'int', min: 50, max: 20000 } })
 const liftKeys = Object.keys(liftSpec)
-const missing = l => liftKeys.filter(k => l[k] === null || l[k] === '')
+const missing = l => needed.filter(k => l[k] === null || l[k] === '')
 export const listLifts = async ({ env, user }) =>
   (await all(env.DB.prepare('SELECT * FROM lifts WHERE user_id=? ORDER BY created_at').bind(user.id))).map(l => ({ ...l, missing: missing(l) }))
 export async function createLift({ env, user, body }) {
@@ -109,20 +113,45 @@ export async function products({ env, user }) {
     return { ...p, why }
   }).sort((a, b) => !!b.why - !!a.why)
 }
+async function ownLift(env, user, id) {
+  if (id && !await env.DB.prepare('SELECT 1 FROM lifts WHERE id=? AND user_id=?').bind(id, user.id).first()) fail(422, 'Лифт олдсонгүй.', { lift_id: 'Өөрийн лифтээс сонгоно уу.' })
+}
+export async function rewards({ env, user }) {
+  const s = await settings(env), r = await env.DB.prepare(`SELECT (SELECT COALESCE(SUM(amount),0) FROM bonuses WHERE user_id=?1) balance,
+    (SELECT COALESCE(SUM(total),0) FROM orders WHERE user_id=?1 AND status='delivered') spent`).bind(user.id).first()
+  const history = await all(env.DB.prepare('SELECT reason,amount,created_at FROM bonuses WHERE user_id=? ORDER BY created_at DESC LIMIT 50').bind(user.id))
+  return { ...r, enabled: s.reward_enabled === '1', percent: Number(s.reward_percent), threshold: Number(s.reward_threshold), max_use: Number(s.reward_max_use), history }
+}
 export async function createOrder({ env, user, body }) {
-  const { address } = validate(body, { address: { required: true, max: 300 } })
+  const { address, lift_id, use_bonus } = validate(body, { address: { required: true, max: 300 }, lift_id: {}, use_bonus: { oneOf: ['1', '0'] } })
+  await ownLift(env, user, lift_id)
   const items = body.items
   if (!Array.isArray(items) || !items.length || items.length > 50 || items.some(i => typeof i?.id !== 'string' || !Number.isInteger(i.qty) || i.qty < 1 || i.qty > 999)) fail(422, 'Сагс хоосон эсвэл буруу байна.')
   const ids = [...new Set(items.map(i => i.id))]
   if (ids.length !== items.length) fail(422, 'Сагсанд давхардсан бараа байна.')
   const found = await all(env.DB.prepare(`SELECT id,name,price FROM products WHERE active=1 AND price IS NOT NULL AND id IN (${ids.map(() => '?')})`).bind(...ids))
   if (found.length !== ids.length) fail(409, 'Зарим бараа байхгүй эсвэл үнийн санал шаардлагатай болсон байна.')
-  const id = newId(), rows = found.map(p => ({ ...p, qty: items.find(i => i.id === p.id).qty })), total = rows.reduce((s, r) => s + r.price * r.qty, 0)
-  await env.DB.batch([
-    env.DB.prepare('INSERT INTO orders (id,user_id,total,address,created_at) VALUES (?,?,?,?,?)').bind(id, user.id, total, address, now()),
-    ...rows.map(r => env.DB.prepare('INSERT INTO order_items (order_id,product_id,name,price,qty) VALUES (?,?,?,?,?)').bind(id, r.id, r.name, r.price, r.qty))
+  const id = newId(), rows = found.map(p => ({ ...p, qty: items.find(i => i.id === p.id).qty })), sum = rows.reduce((s, r) => s + r.price * r.qty, 0)
+  let discount = 0
+  if (use_bonus === '1') { const r = await rewards({ env, user }); if (r.enabled) discount = Math.max(0, Math.min(r.balance, Math.floor(sum * r.max_use / 100))) }
+  // Бонусыг захиалгатай нэг гүйлгээнд хасна: үлдэгдэл хүрэхгүй бол захиалга ч үүсэхгүй.
+  const spend = 'spend:' + id, done = await env.DB.batch([
+    env.DB.prepare('INSERT INTO bonuses (id,user_id,reason,amount,created_at) SELECT ?1,?2,?3,-?4,?5 WHERE ?4>0 AND (SELECT COALESCE(SUM(amount),0) FROM bonuses WHERE user_id=?2)>=?4').bind(newId(), user.id, spend, discount, now()),
+    env.DB.prepare('INSERT INTO orders (id,user_id,total,discount,lift_id,address,created_at) SELECT ?1,?2,?3,?4,?5,?6,?7 WHERE ?4=0 OR EXISTS (SELECT 1 FROM bonuses WHERE user_id=?2 AND reason=?8)').bind(id, user.id, sum - discount, discount, lift_id, address, now(), spend),
+    ...rows.map(r => env.DB.prepare('INSERT INTO order_items (order_id,product_id,name,price,qty) SELECT ?1,?2,?3,?4,?5 WHERE EXISTS (SELECT 1 FROM orders WHERE id=?1)').bind(id, r.id, r.name, r.price, r.qty))
   ])
-  return { id, total }
+  if (!done[1].meta.changes) fail(409, 'Бонусын үлдэгдэл өөрчлөгдсөн байна. Дахин оролдоно уу.')
+  return { id, total: sum - discount, discount }
+}
+// Цуцлахад ашигласан бонус нэг удаа буцна.
+export const refundBonus = (env, orderId) => env.DB.prepare(`INSERT OR IGNORE INTO bonuses (id,user_id,reason,amount,created_at)
+  SELECT ?1,user_id,'refund:'||id,discount,?2 FROM orders WHERE id=?3 AND status='cancelled' AND discount>0`).bind(newId(), now(), orderId)
+export async function cancelOrder({ env, user, params }) {
+  const o = await env.DB.prepare("SELECT id FROM orders WHERE id=? AND user_id=? AND status='awaiting_payment'").bind(params[0], user.id).first() || fail(409, 'Зөвхөн төлөөгүй захиалгыг цуцална.')
+  await closeInvoice(env, 'order', o.id)
+  const [r] = await env.DB.batch([env.DB.prepare("UPDATE orders SET status='cancelled' WHERE id=? AND status='awaiting_payment'").bind(o.id), refundBonus(env, o.id)])
+  if (!r.meta.changes) fail(409, 'Захиалгын төлөв өөрчлөгдсөн байна.')
+  return { ok: true }
 }
 export async function withItems(env, orders) {
   if (!orders.length) return orders
@@ -133,10 +162,11 @@ export const listOrders = async ({ env, user }) => withItems(env, await all(env.
 
 // ---- Нөөцийн хүсэлт
 export async function createStock({ env, user, body }) {
-  const v = validate(body, { part: { required: true, max: 120 }, description: { required: true, max: 1000 }, qty: { required: true, type: 'int', min: 1, max: 9999 }, photos: { required: true, type: 'files', max: 5 } })
+  const v = validate(body, { part: { required: true, max: 120 }, description: { required: true, max: 1000 }, qty: { required: true, type: 'int', min: 1, max: 9999 }, photos: { required: true, type: 'files', max: 5 }, lift_id: {} })
+  await ownLift(env, user, v.lift_id)
   await ownFiles(env, user, v.photos, true)
   const id = newId()
-  await env.DB.prepare('INSERT INTO stock_requests (id,user_id,part,description,qty,photos,created_at) VALUES (?,?,?,?,?,?,?)').bind(id, user.id, v.part, v.description, v.qty, JSON.stringify(v.photos), now()).run()
+  await env.DB.prepare('INSERT INTO stock_requests (id,user_id,part,description,qty,photos,lift_id,created_at) VALUES (?,?,?,?,?,?,?,?)').bind(id, user.id, v.part, v.description, v.qty, JSON.stringify(v.photos), v.lift_id, now()).run()
   return { id }
 }
 export const listStock = async ({ env, user }) =>

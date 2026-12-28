@@ -1,4 +1,4 @@
-import { $, api, bind, box, bubbles, CONSULT, CONTRACT, CTYPE, date, E, EMERGENCY, field, fileLink, form, LIFT, list, locate, modal, money, note, ORDER, photos, pill, RECEIPT, sendFile, short, STOCK, toast, upload, visual } from './portal-ui.js'
+import { $, api, bind, extras, pickBrand, pickPlace, pickType, box, bubbles, CONSULT, CONTRACT, CTYPE, date, E, EMERGENCY, field, fileLink, form, LIFT, list, locate, modal, money, note, ORDER, photos, pill, RECEIPT, sendFile, short, STOCK, toast, upload, visual } from './portal-ui.js'
 import { staffForms, staffMenu, staffPages } from './portal-staff.js'
 
 const state = { user: null, stats: null, cfg: {}, page: 'home', arg: null, next: null, prefill: {}, code: '' }
@@ -7,15 +7,22 @@ try { const c = JSON.parse(localStorage.getItem('lp-cart') || '[]'); if (Array.i
 const saveCart = () => { try { localStorage.setItem('lp-cart', JSON.stringify(cart)) } catch { /* хувийн горим */ } }
 const cartCount = () => cart.reduce((s, i) => s + i.qty, 0), cartTotal = () => cart.reduce((s, i) => s + i.qty * i.price, 0)
 
-const menu = [['home', '🏠', 'Нүүр'], ['profile', '👤', 'Миний мэдээлэл'], ['catalog', '🧰', 'Сэлбэг худалдан авах'], ['reserve', '📦', 'Сэлбэгийн нөөц'], ['emergency', '🚨', 'Яаралтай засвар'], ['diagnosis', '🔎', 'Алдааны код оношлогоо'], ['consult', '💬', 'Инженерийн зөвлөгөө'], ['contract', '📄', 'Гэрээ байгуулах'], ['receipt', '🧾', 'Төлбөрийн баримт'], ['orders', '🚚', 'Миний захиалга']]
+const menu = [['home', '🏠', 'Нүүр'], ['profile', '👤', 'Миний мэдээлэл'], ['catalog', '🧰', 'Сэлбэг худалдан авах'], ['reserve', '📦', 'Сэлбэгийн нөөц'], ['emergency', '🚨', 'Яаралтай засвар'], ['diagnosis', '🔎', 'Алдааны код оношлогоо'], ['consult', '💬', 'Инженерийн зөвлөгөө'], ['contract', '📄', 'Гэрээ байгуулах'], ['receipt', '🧾', 'Төлбөрийн баримт'], ['orders', '🚚', 'Миний захиалга'], ['rewards', '🎁', 'Урамшуулал']]
 const open = ['home', 'catalog', 'diagnosis', 'login']
 const phoneFmt = p => `${p.slice(0, 3)} ${p.slice(4)}`
+
+// ---- Нэргүй судалгаа: таб хаахад дугаар нь алга болно; хэрэглэгч унтрааж болно.
+let sid
+try { sid = sessionStorage.getItem('lp-sid'); if (!sid) sessionStorage.setItem('lp-sid', sid = crypto.randomUUID()) } catch { sid = crypto.randomUUID() }
+const researchOff = () => { try { return localStorage.getItem('lp-research') === 'off' } catch { return false } }
+const track = (type, value = '') => { if (!researchOff() && (!state.user || state.user.role === 'customer')) api('/events', 'POST', { sid, type, value: String(value).trim().toLowerCase().slice(0, 120) }).catch(() => {}) }
+const researchNote = () => { $('#research').innerHTML = `Үйлчилгээгээ сайжруулахын тулд хайлт, үзсэн цэсийг нэргүйгээр тоолдог. <button class="linkbtn" data-act="research">${researchOff() ? 'Зөвшөөрөх' : 'Татгалзах'}</button>` }
 
 function go(page, arg = null) {
   const hash = '#' + page + (arg ? '/' + arg : '')
   if (location.hash === hash) route(); else location.hash = hash
 }
-function route() { const [p, a] = location.hash.slice(1).split('/'); state.page = p || 'home'; state.arg = a || null; render(true) }
+function route() { const [p, a] = location.hash.slice(1).split('/'); state.page = p || 'home'; state.arg = a || null; track('page', state.page); render(true) }
 
 // ---- Хуудсууд
 const service = (title, desc, btn, page) => `<article class="listitem"><div class="split"><div><h3>${title}</h3><p>${desc}</p></div><button class="small" data-page="${page}">${btn}</button></div></article>`
@@ -49,19 +56,25 @@ const pages = {
     return box('Сэлбэгийн каталог', `<p>${state.user ? 'Таны лифт, өмнөх худалдан авалтад тохирохыг эхэнд гаргав.' : 'Нэвтрэхгүйгээр үзэж, сагслаж болно.'}</p><div class="field"><label for="q">Хайх</label><input id="q" type="search" placeholder="Нэр, загвар эсвэл брэнд"></div>
     ${items.length ? `<div class="catalog" id="catalog">${items.map(productCard).join('')}</div>` : '<p>Каталогт бараа ороогүй байна.</p>'}<div id="noresult" class="hide">${note('Хайсан сэлбэг каталогт алга. Зургаа илгээгээд үнийн санал авна уу.')}</div><div class="row" style="margin-top:14px"><span class="subtle">Хайсан сэлбэгээ олсонгүй юу?</span><button class="secondary small" data-page="reserve">Зургаар үнийн санал авах</button></div>${cartBar()}`)
   },
-  cart() {
+  async cart() {
     if (!cart.length) return box('Сагс', '<p>Сагс хоосон байна.</p><button data-page="catalog">Каталог үзэх</button>')
+    const u = state.user, [r, lifts] = u ? await Promise.all([api('/rewards'), api('/lifts')]) : [null, []], off = r?.enabled ? Math.max(0, Math.min(r.balance, Math.floor(cartTotal() * r.max_use / 100))) : 0
     return box('Сагс', list(cart, i => `<div class="listitem row"><div><strong>${E(i.name)}</strong><div class="subtle">${money(i.price)}</div></div><div class="row"><input class="qty" type="number" min="1" max="999" value="${i.qty}" data-change="qty" data-id="${E(i.id)}" aria-label="${E(i.name)} тоо ширхэг"><button class="secondary small" data-act="drop" data-id="${E(i.id)}">Хасах</button></div></div>`, '')
       + `<div class="split" style="margin:16px 0"><strong>Нийт</strong><span class="price">${money(cartTotal())}</span></div>`
-      + (state.user ? form('order', field('Хүргэлтийн хаяг', 'address', { ph: 'Дүүрэг, хороо, байр, орц', attrs: 'autocomplete="street-address"', req: true }), 'Захиалаад QPay-ээр төлөх') : '<button data-act="loginThen" data-next="cart">Нэвтэрч захиалах</button>'))
+      + (state.user ? form('order', field('Хүргэлтийн хаяг', 'address', { ph: 'Дүүрэг, хороо, байр, орц', attrs: 'autocomplete="street-address"', req: true }) + (lifts.length ? pickLift(lifts) : '') + (off ? field('Бонус', 'use_bonus', { options: [['1', `${money(off)} ашиглаж, ${money(cartTotal() - off)} төлөх`], ['0', 'Энэ удаа ашиглахгүй']] }) : ''), 'Захиалаад QPay-ээр төлөх') : '<button data-act="loginThen" data-next="cart">Нэвтэрч захиалах</button>'))
+  },
+  async rewards() {
+    const r = await api('/rewards'), left = Math.max(0, r.threshold - r.spent), why = x => x.startsWith('order:') ? 'Худалдан авалтын урамшуулал' : x.startsWith('spend:') ? 'Захиалгад ашигласан' : x.startsWith('refund:') ? 'Цуцалсан захиалгын буцаалт' : 'Лифт бүртгэлийн бонус'
+    return box('Миний урамшуулал', `<div class="cards"><div class="metric"><span>Бонусын үлдэгдэл</span><strong>${money(r.balance)}</strong></div><div class="metric"><span>Нийт худалдан авалт</span><strong>${money(r.spent)}</strong></div></div>${r.enabled ? `<p>Нийт худалдан авалт <b>${money(r.threshold)}</b>-д хүрсэн захиалгаас эхлэн хүргэгдсэн захиалга бүрийн <b>${r.percent}%</b> бонус болно. Нэг захиалгын <b>${r.max_use}%</b> хүртэлхийг бонусоор төлнө.</p>${left ? `<div class="progress"><i style="width:${Math.min(100, r.spent / r.threshold * 100)}%"></i></div><p class="subtle">Урамшуулал эхлэхэд ${money(left)} дутуу</p>` : pill(['Урамшуулал идэвхтэй', 'ok'])}` : note('Худалдан авалтын урамшуулал удахгүй эхэлнэ. Бонусын үлдэгдэл тань хадгалагдана.')}`)
+      + box('Түүх', list(r.history, h => `<div class="listitem split"><span>${why(h.reason)}<br><span class="subtle">${date(h.created_at)}</span></span><b>${h.amount > 0 ? '+' : '−'}${money(Math.abs(h.amount))}</b></div>`, 'Түүх алга.'))
   },
   async orders() {
     const items = await api('/orders'), track = ['preparing', 'shipping', 'delivered']
-    return box('Миний захиалга, хүргэлт', list(items, o => `<div class="listitem"><div class="row"><strong>${short(o.id)} · ${money(o.total)}</strong>${pill(ORDER[o.status])}</div><p>${o.items.map(i => `${E(i.name)} × ${i.qty}`).join(', ')}</p><p class="subtle">${date(o.created_at)} · ${E(o.address)}</p>${track.includes(o.status) ? track.map((t, i) => `<div class="step"><b>${track.indexOf(o.status) >= i ? '✓' : i + 1}</b><div>${ORDER[t][0]}</div></div>`).join('') : ''}${o.delivery_note ? note(E(o.delivery_note)) : ''}<div class="row" style="margin-top:10px;justify-content:flex-start">${o.status === 'awaiting_payment' ? payButton('order', o.id, o.total) : `<button class="secondary small" data-act="reorder" data-items="${E(JSON.stringify(o.items.map(i => [i.product_id, i.qty])))}">Дахин захиалах</button>`}</div></div>`, 'Захиалга байхгүй байна.'))
+    return box('Миний захиалга, хүргэлт', list(items, o => `<div class="listitem"><div class="row"><strong>${short(o.id)} · ${money(o.total)}</strong>${pill(ORDER[o.status])}</div><p>${o.items.map(i => `${E(i.name)} × ${i.qty}`).join(', ')}</p>${o.discount ? `<p>Бонусоор: −${money(o.discount)}</p>` : ''}<p class="subtle">${date(o.created_at)} · ${E(o.address)}</p>${track.includes(o.status) ? track.map((t, i) => `<div class="step"><b>${track.indexOf(o.status) >= i ? '✓' : i + 1}</b><div>${ORDER[t][0]}</div></div>`).join('') : ''}${o.delivery_note ? note(E(o.delivery_note)) : ''}<div class="row" style="margin-top:10px;justify-content:flex-start">${o.status === 'awaiting_payment' ? payButton('order', o.id, o.total) + `<button class="secondary small" data-act="cancelOrder" data-id="${o.id}">Цуцлах</button>` : `<button class="secondary small" data-act="reorder" data-items="${E(JSON.stringify(o.items.map(i => [i.product_id, i.qty])))}">Дахин захиалах</button>`}</div></div>`, 'Захиалга байхгүй байна.'))
   },
   async reserve() {
-    const items = await api('/stock'), part = state.prefill.part || ''
-    return box('Сэлбэгийн нөөц хүсэх', '<p>Зураг, тайлбар, тоогоо илгээнэ. Админ үнэ гаргасны дараа 50%-ийг төлөхөд агуулахад нөөцөлнө.</p>' + form('stock', `<div class="grid2">${field('Сэлбэгийн нэр', 'part', { value: part, req: true })}${field('Тоо ширхэг', 'qty', { type: 'number', value: 1, attrs: 'min="1"', req: true })}</div>${field('Тайлбар, загвар, хэмжээс', 'description', { area: true, ph: 'Брэнд, загвар, тохирох лифт…', req: true })}${upload('Сэлбэгийн зураг (5 хүртэл)', 'photos', { multi: 5, req: true })}`, 'Хүсэлт илгээх'))
+    const [items, lifts] = await Promise.all([api('/stock'), api('/lifts')]), part = state.prefill.part || ''
+    return box('Сэлбэгийн нөөц хүсэх', '<p>Зураг, тайлбар, тоогоо илгээнэ. Админ үнэ гаргасны дараа 50%-ийг төлөхөд агуулахад нөөцөлнө.</p>' + form('stock', `<div class="grid2">${field('Сэлбэгийн нэр', 'part', { value: part, req: true })}${field('Тоо ширхэг', 'qty', { type: 'number', value: 1, attrs: 'min="1"', req: true })}</div>${lifts.length ? pickLift(lifts) : ''}${field('Тайлбар, загвар, хэмжээс', 'description', { area: true, ph: 'Брэнд, загвар, тохирох лифт…', req: true })}${upload('Сэлбэгийн зураг (5 хүртэл)', 'photos', { multi: 5, req: true })}`, 'Хүсэлт илгээх'))
       + box('Миний нөөцийн хүсэлт', list(items, r => `<div class="listitem"><div class="row"><strong>${E(r.part)} × ${r.qty}</strong>${pill(STOCK[r.status])}</div><p>${E(r.description)}</p>${photos(r.photos)}${r.total ? `<p>Нийт: <b>${money(r.total)}</b> · Урьдчилгаа 50%: <b>${money(r.deposit)}</b></p>` : ''}${r.admin_note ? note(E(r.admin_note)) : ''}${r.status === 'quoted' ? payButton('stock', r.id, r.deposit) : ''}</div>`, 'Одоогоор хүсэлт байхгүй.'))
   },
   async emergency() {
@@ -96,8 +109,9 @@ const pages = {
   }
 }
 const payButton = (kind, id, amount, text = 'QPay-ээр төлөх') => `<button data-act="pay" data-kind="${kind}" data-id="${id}">${text} · ${money(amount)}</button>`
+const pickLift = lifts => field('Аль лифтэд', 'lift_id', { options: [['', 'Заахгүй'], ...lifts.map(l => [l.id, `${l.name}${l.brand ? ' · ' + l.brand : ''}`])] })
 const liftItem = l => `<div class="listitem"><div class="row"><strong>${E(l.name)}</strong>${pill(l.status === 'draft' && !l.missing.length ? ['Илгээхэд бэлэн', 'wait'] : LIFT[l.status])}</div><p>${E([l.brand, l.model, l.address].filter(Boolean).join(' · '))}</p><div class="progress" role="progressbar" aria-valuenow="${9 - l.missing.length}" aria-valuemin="0" aria-valuemax="9"><i style="width:${(9 - l.missing.length) / 9 * 100}%"></i></div><p class="subtle">${9 - l.missing.length} / 9 мэдээлэл бүрдсэн</p>${l.admin_note ? note(E(l.admin_note)) : ''}<div class="row" style="justify-content:flex-start;margin-top:8px"><button class="secondary small" data-page="profile" data-arg="${l.id}">${l.missing.length ? 'Гүйцээх' : 'Засах'}</button>${!l.missing.length && ['draft', 'rejected'].includes(l.status) ? `<button class="small" data-act="submitLift" data-id="${l.id}">Баталгаажуулахаар илгээх</button>` : ''}</div></div>`
-const liftForm = l => box(l.id ? 'Лифт засах' : 'Лифт нэмэх', `${l.status === 'approved' || l.status === 'pending' ? note('Засвал админ дахин баталгаажуулна.') : ''}<p>Дутуу хадгалаад дараа гүйцээж болно.</p>` + form('lift', `<div class="grid2">${field('Лифтний нэр', 'name', { value: l.name, ph: '1-р орц, 2-р лифт', req: true })}${field('Хаяг', 'address', { value: l.address })}${field('Брэнд', 'brand', { value: l.brand })}${field('Загвар', 'model', { value: l.model })}${field('Троссны голч (мм)', 'rope_diameter', { type: 'number', value: l.rope_diameter, attrs: 'step="any"' })}${field('Троссны урт (м)', 'rope_length', { type: 'number', value: l.rope_length, attrs: 'step="any"' })}</div>${upload('Удирдлагын шүүгээний зураг', 'cabinet_file', { value: l.cabinet_file })}${upload('Хаалганы удирдлагын зураг', 'door_file', { value: l.door_file })}${upload('Кабин доторх зураг', 'cabin_file', { value: l.cabin_file })}${note('Шүүгээ, хонгилын зургийг зөвхөн мэргэжлийн ажилтнаар, аюулгүй газраас авахуулна уу.')}`, 'Хадгалах', { id: l.id || '' }) + '<button class="secondary" style="margin-top:10px" data-page="profile">Буцах</button>')
+const liftForm = l => box(l.id ? 'Лифт засах' : 'Лифт нэмэх', `${l.status === 'approved' || l.status === 'pending' ? note('Засвал админ дахин баталгаажуулна.') : ''}<p>Дутуу хадгалаад дараа гүйцээж болно.</p>` + form('lift', `<div class="grid2">${field('Лифтний нэр', 'name', { value: l.name, ph: '1-р орц, 2-р лифт', req: true })}${field('Хаяг', 'address', { value: l.address })}${pickPlace(l.district)}${pickBrand(l.brand)}${field('Загвар', 'model', { value: l.model })}${field('Троссны голч (мм)', 'rope_diameter', { type: 'number', value: l.rope_diameter, attrs: 'step="any"' })}${field('Троссны урт (м)', 'rope_length', { type: 'number', value: l.rope_length, attrs: 'step="any"' })}${pickType(l.lift_type)}${extras(l)}</div>${upload('Удирдлагын шүүгээний зураг', 'cabinet_file', { value: l.cabinet_file })}${upload('Хаалганы удирдлагын зураг', 'door_file', { value: l.door_file })}${upload('Кабин доторх зураг', 'cabin_file', { value: l.cabin_file })}${note('Шүүгээ, хонгилын зургийг зөвхөн мэргэжлийн ажилтнаар, аюулгүй газраас авахуулна уу.')}`, 'Хадгалах', { id: l.id || '' }) + '<button class="secondary" style="margin-top:10px" data-page="profile">Буцах</button>')
 
 // ---- Хуучин аппын төхөөрөмж дээрх бүртгэл (IndexedDB parts-v1)
 async function oldRecord() {
@@ -165,12 +179,12 @@ const forms = {
     const r = id ? await api('/lifts/' + id, 'PUT', v) : await api('/lifts', 'POST', v, key)
     toast(r.missing.length ? 'Хадгаллаа. Мэдээлэл дутуу байна.' : 'Хадгаллаа. Одоо баталгаажуулахаар илгээнэ үү.'); go('profile'); return false
   },
-  async order(v, key) { const r = await api('/orders', 'POST', { address: v.address, items: cart.map(i => ({ id: i.id, qty: i.qty })) }, key); cart = []; saveCart(); await afterCreate('order', r.id, 'orders'); return false },
+  async order(v, key) { const r = await api('/orders', 'POST', { ...v, items: cart.map(i => ({ id: i.id, qty: i.qty })) }, key); cart = []; saveCart(); await afterCreate('order', r.id, 'orders'); return false },
   async stock(v, key) { await api('/stock', 'POST', v, key); state.prefill = {}; return 'Хүсэлт илгээгдлээ. Үнийн санал хүлээнэ үү.' },
   async emergency(v, key) { const r = await api('/emergencies', 'POST', v, key); await refresh(); try { await pay('emergency', r.id) } catch (e) { toast(e.message) } return false },
   async rate(v, key, id) { await api(`/emergencies/${id}/rate`, 'POST', v, key); return 'Баярлалаа. Дуудлага хаагдлаа.' },
   async diagnosis(v) {
-    const { results } = await api('/diagnosis?' + new URLSearchParams(v)); state.code = v.code
+    const { results } = await api('/diagnosis?' + new URLSearchParams(v)); state.code = v.code; track(results.length ? 'diagnosis' : 'diagnosis_empty', `${v.brand} ${v.code}`)
     $('#diag').innerHTML = results.length ? results.map(r => `<div class="listitem" style="margin-top:14px"><div class="row"><h3>${E(r.brand)} · ${E(r.code)}</h3>${pill(['Гарын авлагаас', 'ok'])}</div><p class="pre">${E(r.description)}</p><h3>Арга хэмжээ</h3><p class="pre">${E(r.action)}</p><p class="subtle">Эх сурвалж: ${E(r.source)}</p></div>`).join('') + '<div class="row" style="margin-top:12px;justify-content:flex-start"><button data-page="emergency">Засварын дуудлага өгөх</button><button class="secondary" data-page="catalog">Сэлбэг үзэх</button></div>'
       : `<div class="listitem" style="margin-top:14px">${pill(['Гарын авлагын санд олдсонгүй', 'wait'])}<p>Баталгаагүй зөвлөмж өгөхгүй. Асуултыг инженер, админд шилжүүлнэ.</p><button class="small" data-act="escalate" data-text="${E(`Алдааны код: ${v.code}\nБрэнд / контроллер: ${v.brand}\nГарын авлагын сангаас олдсонгүй. Тайлбар өгнө үү.`)}">Инженерт шилжүүлэх</button> <button class="secondary small" data-page="emergency">Яаралтай дуудлага</button></div>`
     return false
@@ -184,8 +198,10 @@ const forms = {
 }
 function addCart(p, qty = 1) { const i = cart.find(x => x.id === p.id); if (i) i.qty = Math.min(999, i.qty + qty); else cart.push({ id: p.id, name: p.name, price: p.price, qty }); saveCart() }
 const acts = {
-  async add(b) { addCart({ id: b.dataset.id, name: b.dataset.name, price: Number(b.dataset.price) }); toast('Сагсанд нэмлээ.'); drawNav(); document.querySelectorAll('.cartbar').forEach(x => x.remove()); b.closest('.box').insertAdjacentHTML('beforeend', cartBar()) },
-  ask(b) { state.prefill = { part: b.dataset.name }; go('reserve') },
+  async add(b) { addCart({ id: b.dataset.id, name: b.dataset.name, price: Number(b.dataset.price) }); track('add', b.dataset.name); toast('Сагсанд нэмлээ.'); drawNav(); document.querySelectorAll('.cartbar').forEach(x => x.remove()); b.closest('.box').insertAdjacentHTML('beforeend', cartBar()) },
+  async cancelOrder(b) { await api(`/orders/${b.dataset.id}/cancel`, 'POST', {}); toast('Захиалга цуцлагдлаа.'); await refresh() },
+  research() { try { localStorage.setItem('lp-research', researchOff() ? 'on' : 'off') } catch { /* хувийн горим */ } researchNote() },
+  ask(b) { track('ask', b.dataset.name); state.prefill = { part: b.dataset.name }; go('reserve') },
   async reorder(b) {
     const now = await api('/products'); let skipped = 0
     for (const [id, qty] of JSON.parse(b.dataset.items)) { const p = now.find(x => x.id === id && x.price); if (p) addCart(p, qty); else skipped++ }
@@ -227,7 +243,7 @@ async function render(scroll) {
   $('#view').innerHTML = html
   const chat = $('#chat'); if (chat) chat.scrollTop = chat.scrollHeight
   const q = $('#q')
-  if (q) q.oninput = () => { let n = 0; document.querySelectorAll('#catalog .product').forEach(p => { const hit = p.innerText.toLowerCase().includes(q.value.trim().toLowerCase()); p.classList.toggle('hide', !hit); n += hit }); $('#noresult').classList.toggle('hide', !!n) }
+  if (q) q.oninput = () => { clearTimeout(q.wait); q.wait = setTimeout(() => { if (q.value.trim().length > 1) track($('#noresult').classList.contains('hide') ? 'search' : 'search_empty', q.value) }, 1200); let n = 0; document.querySelectorAll('#catalog .product').forEach(p => { const hit = p.innerText.toLowerCase().includes(q.value.trim().toLowerCase()); p.classList.toggle('hide', !hit); n += hit }); $('#noresult').classList.toggle('hide', !!n) }
 }
 async function loadMe() { const r = await api('/me'); state.user = r.user; state.stats = r.stats }
 async function refresh() { await loadMe(); await render() }
@@ -249,6 +265,6 @@ async function boot() {
     const off = [!state.cfg.sms && 'SMS', !state.cfg.qpay && 'QPay', 'eBarimt'].filter(Boolean)
     $('#footer').textContent = (state.cfg.demo ? 'ДЕМО ГОРИМ · ' : '') + `Холбогдоогүй үйлчилгээ: ${off.join(', ')}`
   } catch (e) { $('#view').innerHTML = box('Холбогдож чадсангүй', `<p>${E(e.message)}</p><button data-act="retry">Дахин оролдох</button>`); return }
-  route()
+  researchNote(); route()
 }
 boot()

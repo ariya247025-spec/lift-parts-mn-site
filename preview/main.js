@@ -2,10 +2,12 @@
 import worker from '../worker/index.js'
 import base from '../drizzle/0000_reserve_requests.sql'
 import portal from '../drizzle/0001_customer_portal.sql'
+import registrySql from '../drizzle/0002_registry_rewards.sql'
+import eventsSql from '../drizzle/0003_research_events.sql'
 import seed from '../seed/demo.sql'
 
 const SQL = await window.initSqlJs(), raw = new SQL.Database()
-for (const s of [base, portal, seed]) raw.exec(s)
+for (const s of [base, portal, registrySql, eventsSql, seed]) raw.exec(s)
 const statement = (sql, args = []) => ({
   bind: (...a) => statement(sql, a),
   exec() {
@@ -73,6 +75,10 @@ await pay('emergency', em.id); await as(A, 'POST', '/admin/emergencies/' + em.id
 await as(A, 'POST', '/admin/emergencies/' + em.id, { action: 'assign', engineer_id: (await as(G, 'GET', '/me')).user.id })
 await as(C, 'POST', '/messages', { text: 'Хаалганы ролик хэр удаан хүргэгдэх вэ?' })
 await as(C, 'POST', '/consults', { type: 'handover', description: 'Шинэ лифт хүлээж авахад юу шалгах вэ?' })
+await as(A, 'PUT', '/admin/settings', { ...await as(A, 'GET', '/admin/settings'), reward_enabled: '1' })
+const sample = [['Баянгол', 'Hyundai', 2012], ['Баянгол', 'Sigma', 2008], ['Сүхбаатар дүүрэг', 'Otis', 2016], ['Хан-Уул', 'Hyundai', 2021], ['Хан-Уул', 'Mitsubishi', 2019], ['Баянзүрх', 'Fuji', 2010], ['Дархан-Уул', 'Hyundai', 2014]]
+await as(A, 'POST', '/admin/survey', { rows: sample.map(([district, brand, made_year], i) => ({ district, brand, made_year, address: `Жишээ байр ${i + 1}`, label: 'L1', lift_type: i % 4 ? 'passenger' : 'freight', source: 'Жишээ өгөгдөл' })) })
+for (const [n, type, value] of [[9, 'page', 'home'], [6, 'page', 'catalog'], [4, 'add', 'хаалганы ролик'], [3, 'page', 'cart'], [3, 'search', 'ролик'], [2, 'search_empty', 'гинж'], [1, 'search_empty', 'тосолгоо'], [2, 'diagnosis_empty', 'monarch e99']]) for (let i = 0; i < n; i++) await as('', 'POST', '/events', { sid: `00000000-0000-4000-8000-00000000000${i}`, type, value })
 raw.exec('DELETE FROM rate_limits; DELETE FROM idempotency')
 
 // ---- Хүрээний хязгаарлалт: зураг, байршил, хэвлэх
@@ -83,6 +89,7 @@ const fix = () => document.querySelectorAll('img[src^="/api/files/"]').forEach(i
 new MutationObserver(fix).observe(document.body, { childList: true, subtree: true })
 document.addEventListener('click', e => {
   const a = e.target.closest('a[href^="/api/files/"]')
+  if (e.target.closest('a[href$="registry-csv"]')) { e.preventDefault(); return say('Урьдчилсан хувилбарт татахгүй. Бодит сайтад ажиллана.') }
   if (!a) return
   e.preventDefault(); const id = a.getAttribute('href').slice(11)
   if (!files.get('portal/' + id)?.httpMetadata.contentType.startsWith('image/')) return say('Энэ файлыг урьдчилсан хувилбарт нээхгүй.')

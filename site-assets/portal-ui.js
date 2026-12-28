@@ -118,6 +118,13 @@ export const locate = () => new Promise((ok, no) => {
   navigator.geolocation.getCurrentPosition(p => ok(p.coords), () => no(new Error('Байршил тогтоож чадсангүй. Хөтчийн байршлын зөвшөөрлийг шалгана уу.')), { enableHighAccuracy: true, timeout: 15000 })
 })
 
+export const TYPE = { passenger: 'Зорчигчийн', freight: 'Ачааны', hospital: 'Эмнэлгийн', panoramic: 'Панорам', service: 'Үйлчилгээний (жижиг)', escalator: 'Эскалатор', other: 'Бусад' }
+export const BRANDS = ['Hyundai', 'Sigma', 'Otis', 'KONE', 'Mitsubishi', 'Schindler', 'TK Elevator / ThyssenKrupp', 'Fuji', 'FUJISJ', 'Hitachi', 'Toshiba']
+export const PLACES = ['Багануур', 'Багахангай', 'Баянгол', 'Баянзүрх', 'Налайх', 'Сонгинохайрхан', 'Сүхбаатар дүүрэг', 'Хан-Уул', 'Чингэлтэй', 'Архангай', 'Баян-Өлгий', 'Баянхонгор', 'Булган', 'Говь-Алтай', 'Говьсүмбэр', 'Дархан-Уул', 'Дорноговь', 'Дорнод', 'Дундговь', 'Завхан', 'Орхон', 'Өвөрхангай', 'Өмнөговь', 'Сүхбаатар аймаг', 'Сэлэнгэ', 'Төв', 'Увс', 'Ховд', 'Хөвсгөл', 'Хэнтий']
+export const pickType = v => field('Лифтний төрөл', 'lift_type', { value: v, options: [['', 'Сонгоно уу'], ...Object.entries(TYPE)] })
+export const pickPlace = v => field('Дүүрэг / аймаг', 'district', { value: v, options: [['', 'Сонгоно уу'], ...PLACES.map(p => [p, p])] })
+export const pickBrand = v => field('Брэнд', 'brand', { value: v, attrs: 'list="brands"', ph: 'Сонгох эсвэл бичих' }) + `<datalist id="brands">${BRANDS.map(b => `<option value="${b}">`).join('')}</datalist>`
+export const extras = l => field('Үйлдвэрлэсэн он', 'made_year', { type: 'number', value: l.made_year }) + field('Давхрын тоо', 'floors', { type: 'number', value: l.floors }) + field('Даац (кг)', 'capacity_kg', { type: 'number', value: l.capacity_kg })
 export const LIFT = { draft: ['Бүртгэл дутуу / илгээгээгүй', ''], pending: ['Админ шалгаж байна', 'wait'], approved: ['Баталгаажсан', 'ok'], rejected: ['Засвар шаардлагатай', 'bad'] }
 export const ORDER = { awaiting_payment: ['Төлбөр хүлээж байна', 'wait'], preparing: ['Бэлтгэж байна', 'wait'], shipping: ['Хүргэлтэд гарсан', 'wait'], delivered: ['Хүргэгдсэн', 'ok'], cancelled: ['Цуцлагдсан', 'bad'] }
 export const STOCK = { waiting_quote: ['Үнийн санал хүлээж байна', 'wait'], quoted: ['Төлбөр төлж баталгаажуулах', 'wait'], reserved: ['Агуулахад нөөцөлсөн', 'ok'], issued: ['Олгосон', 'ok'], rejected: ['Боломжгүй', 'bad'] }
