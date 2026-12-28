@@ -1,0 +1,104 @@
+// Урьдчилан үзэх хувилбар: worker-ийг D1/R2 орлуулагчтайгаар хөтөч дотор ажиллуулна. Өгөгдөл санах ойд л байна.
+import worker from '../worker/index.js'
+import base from '../drizzle/0000_reserve_requests.sql'
+import portal from '../drizzle/0001_customer_portal.sql'
+import seed from '../seed/demo.sql'
+
+const SQL = await window.initSqlJs(), raw = new SQL.Database()
+for (const s of [base, portal, seed]) raw.exec(s)
+const statement = (sql, args = []) => ({
+  bind: (...a) => statement(sql, a),
+  exec() {
+    const s = raw.prepare(sql), results = []
+    try { s.bind(args.map(v => v === undefined ? null : v)); while (s.step()) results.push(s.getAsObject()) } finally { s.free() }
+    return { results, meta: { changes: raw.getRowsModified() } }
+  },
+  async all() { return this.exec() }, async run() { return this.exec() }, async first() { return this.exec().results[0] ?? null }
+})
+const files = new Map()
+const env = {
+  DEMO_MODE: 'true', ADMIN_PHONES: '99000001',
+  DB: {
+    prepare: sql => statement(sql),
+    async batch(list) { raw.exec('BEGIN'); try { const r = list.map(s => s.exec()); raw.exec('COMMIT'); return r } catch (e) { raw.exec('ROLLBACK'); throw e } }
+  },
+  BUCKET: { async put(k, v, o) { files.set(k, { body: v, httpMetadata: o.httpMetadata }) }, async get(k) { return files.get(k) || null } }
+}
+
+let cookie = ''
+async function call(path, { method = 'GET', headers = {}, body } = {}, session) {
+  const h = new Map(Object.entries({ ...headers, cookie: session ?? cookie })), bytes = body instanceof Blob ? await body.arrayBuffer() : null
+  const r = await worker.fetch({ url: 'http://localhost' + path, method, headers: { get: k => h.get(k) ?? null }, json: async () => JSON.parse(body), arrayBuffer: async () => bytes }, env)
+  const set = r.headers.get('set-cookie')?.split(';')[0]
+  if (set !== undefined && session === undefined) cookie = set
+  return { r, set }
+}
+const nativeFetch = window.fetch.bind(window)
+window.fetch = async (path, init) => {
+  if (typeof path !== 'string' || !path.startsWith('/api/')) return nativeFetch(path, init)
+  const { r } = await call(path, init)
+  return new Response(r.body, { status: r.status, headers: { 'content-type': r.headers.get('content-type') || '' } })
+}
+
+// ---- Жишээ хэрэглэгчид: бүх өгөгдлийг жинхэнэ API-аар үүсгэнэ
+const as = async (session, method, path, body) => {
+  const { r } = await call('/api' + path, { method, body: body instanceof Blob ? body : body && JSON.stringify(body) }, session)
+  if (r.status >= 400) throw new Error(`${path}: ${r.body}`)
+  return JSON.parse(r.body)
+}
+async function signIn(phone) {
+  const { demo_code } = await as('', 'POST', '/otp', { phone })
+  return (await call('/api/login', { method: 'POST', body: JSON.stringify({ phone, code: demo_code }) }, '')).set
+}
+const users = { admin: await signIn('99000001') }
+await as(users.admin, 'POST', '/admin/staff', { phone: '99000002', name: 'Жишээ инженер', cert_level: 'professional' })
+users.engineer = await signIn('99000002'); users.customer = await signIn('99112233')
+const { customer: C, admin: A, engineer: G } = users
+await as(C, 'PUT', '/profile', { ctype: 'organization', name: 'Жишээ хэрэглэгч', org: 'Жишээ СӨХ', regno: '1234567' })
+const canvas = Object.assign(document.createElement('canvas'), { width: 400, height: 300 }), g = canvas.getContext('2d')
+g.fillStyle = '#e5e8ec'; g.fillRect(0, 0, 400, 300); g.fillStyle = '#66707b'; g.font = 'bold 34px Arial'; g.textAlign = 'center'; g.fillText('Жишээ зураг', 200, 160)
+const picture = await new Promise(ok => canvas.toBlob(ok, 'image/png')), photo = async s => (await as(s, 'POST', '/files?name=zurag.png', picture)).id
+const f = await photo(C)
+const lift = n => as(C, 'POST', '/lifts', { name: n, address: 'СБД, 8-р хороо, 12-р байр', brand: 'Monarch', model: 'NICE3000', rope_diameter: '10', rope_length: '80', cabinet_file: f, door_file: f, cabin_file: f })
+const one = await lift('1-р орц, 1-р лифт'), two = await lift('2-р орц, 1-р лифт')
+for (const l of [one, two]) await as(C, 'POST', `/lifts/${l.id}/submit`, {})
+await as(A, 'POST', '/admin/lifts/' + one.id, { approve: 'yes' })
+const pay = async (kind, ref_id) => as(C, 'POST', `/payments/${(await as(C, 'POST', '/payments', { kind, ref_id })).id}/demo`, {})
+const buy = (id, qty) => as(C, 'POST', '/orders', { address: 'СБД, 8-р хороо, 12-р байр', items: [{ id, qty }] })
+const paid = await buy('demo-4', 2); await pay('order', paid.id); await as(A, 'POST', '/admin/orders/' + paid.id, { status: 'shipping', delivery_note: 'Өнөөдөр 18:00 цагаас өмнө хүргэнэ.' })
+await buy('demo-3', 1)
+await as(C, 'POST', '/stock', { part: 'Хаалганы мотор', description: 'Хуучин мотор дуу чимээтэй болсон', qty: 1, photos: [await photo(C)] })
+const em = await as(C, 'POST', '/emergencies', { brand: 'Monarch', code: '', description: 'Лифт 5-р давхарт зогссон, хүнгүй', address: 'СБД, 8-р хороо, 12-р байр', lat: 47.9203, lng: 106.9171 })
+await pay('emergency', em.id); await as(A, 'POST', '/admin/emergencies/' + em.id, { action: 'confirm' })
+await as(A, 'POST', '/admin/emergencies/' + em.id, { action: 'assign', engineer_id: (await as(G, 'GET', '/me')).user.id })
+await as(C, 'POST', '/messages', { text: 'Хаалганы ролик хэр удаан хүргэгдэх вэ?' })
+await as(C, 'POST', '/consults', { type: 'handover', description: 'Шинэ лифт хүлээж авахад юу шалгах вэ?' })
+raw.exec('DELETE FROM rate_limits; DELETE FROM idempotency')
+
+// ---- Хүрээний хязгаарлалт: зураг, байршил, хэвлэх
+const say = t => { document.querySelectorAll('.toast').forEach(x => x.remove()); const d = Object.assign(document.createElement('div'), { className: 'toast', textContent: t }); document.body.append(d); setTimeout(() => d.remove(), 3500) }
+const urls = new Map()
+const blobUrl = id => { const x = files.get('portal/' + id); if (x && !urls.has(id)) urls.set(id, URL.createObjectURL(new Blob([x.body], { type: x.httpMetadata.contentType }))); return urls.get(id) || '' }
+const fix = () => document.querySelectorAll('img[src^="/api/files/"]').forEach(i => { i.src = blobUrl(i.getAttribute('src').slice(11)) })
+new MutationObserver(fix).observe(document.body, { childList: true, subtree: true })
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[href^="/api/files/"]')
+  if (!a) return
+  e.preventDefault(); const id = a.getAttribute('href').slice(11)
+  if (!files.get('portal/' + id)?.httpMetadata.contentType.startsWith('image/')) return say('Энэ файлыг урьдчилсан хувилбарт нээхгүй.')
+  const d = document.createElement('div'); d.className = 'modal show'; d.innerHTML = `<img alt="Хавсаргасан зураг" style="max-width:100%;max-height:90vh;border-radius:12px" src="${blobUrl(id)}">`; d.onclick = () => d.remove(); document.body.append(d)
+}, true)
+Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: ok => { ok({ coords: { latitude: 47.9185, longitude: 106.9176 } }); setTimeout(() => say('Жишээ байршил ашиглалаа.'), 50) } } })
+window.print = () => say('Урьдчилсан хувилбарт хэвлэхгүй. Бодит сайтад ажиллана.')
+
+const bar = document.querySelector('#who')
+bar.onclick = e => {
+  const b = e.target.closest('button'); if (!b) return
+  cookie = users[b.dataset.as] || ''
+  bar.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b))
+  history.replaceState(null, '', { admin: '#overview', engineer: '#jobs' }[b.dataset.as] || '#home')
+  document.querySelector('#reboot').click()
+}
+document.querySelector('#boot')?.remove()
+await import('./portal.js')
+bar.hidden = false
