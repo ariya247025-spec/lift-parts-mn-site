@@ -278,6 +278,13 @@ test('мастер хайх: нээлттэй бүртгэл, залгах жа�
   const cand = r.likely.find(x => x.phone === '99886611'); assert.deepEqual([cand.strong, cand.org_list.length, cand.total, cand.id], [true, 6, 305000, undefined]); assert.ok(cand.parts.length >= 1); assert.equal((await admin.ok('GET', '/admin/overview')).masters_found, 1)
   await admin.ok('POST', '/admin/masters', { name: 'Б', phone: '99886611' }); assert.equal((await admin('POST', '/admin/masters', { name: 'Б', phone: '99886611' })).status, 409)
   await admin.ok('POST', '/admin/masters/' + m.id, { status: 'interested', note: 'Маргааш уулзана' }); assert.equal((await cust('POST', `/admin/masters/${m.id}/remove`, {})).status, 403)
+  // РД-гүй ч олон удаа авдаг хүнийг олно; нэг РД дээр олон авдаг СӨХ-г олохгүй.
+  const P = client(), H = client(); await P.login('99774411'); await H.login('99774422')
+  const many = async (c, n, extra) => { for (let i = 0; i < n; i++) { const o = await c.ok('POST', '/orders', { address: 'x', items: [{ id: 'demo-4', qty: 1 }], ...extra }), p = await c.ok('POST', '/payments', { kind: 'order', ref_id: o.id }); await c.ok('POST', `/payments/${p.id}/demo`, {}) } }
+  const seenOf = async ph => (await admin.ok('GET', '/admin/masters')).likely.find(x => x.phone === ph)
+  await many(P, 5); assert.equal(await seenOf('99774411'), undefined); await many(P, 1); await many(H, 7, { receipt_regno: '7008899' })
+  const pc = await seenOf('99774411'); assert.deepEqual([pc.own, pc.orgs, pc.strong], [6, 0, true]); assert.equal(await seenOf('99774422'), undefined)
+  await admin.ok('POST', '/admin/masters', { name: 'П', phone: '99774411', decision: 'reject' }); assert.equal(await seenOf('99774411'), undefined)
   // Санал: зөвхөн тухайн хүнд харагдана, зөвшөөрөхөд туршилт эхэлнэ.
   const F = client(); await F.login('99886622'); await admin.ok('POST', '/admin/masters', { name: 'Ф', phone: '99886622', decision: 'offer' })
   assert.equal((await F.ok('GET', '/me')).stats.master.offer, true); assert.equal((await cust.ok('GET', '/me')).stats.master, null); assert.equal((await cust('POST', '/master/answer', { answer: 'yes' })).status, 409)
