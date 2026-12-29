@@ -4,6 +4,7 @@ import base from '../drizzle/0000_reserve_requests.sql'
 import portal from '../drizzle/0001_customer_portal.sql'
 import registrySql from '../drizzle/0002_registry_rewards.sql'
 import approxSql from '../drizzle/0005_approx_price.sql'
+import mastersSql from '../drizzle/0008_masters.sql'
 import receiptSql from '../drizzle/0007_receipt_org.sql'
 import stockBonusSql from '../drizzle/0006_stock_bonus.sql'
 import teamSql from '../drizzle/0004_building_team.sql'
@@ -11,7 +12,7 @@ import eventsSql from '../drizzle/0003_research_events.sql'
 import seed from '../seed/demo.sql'
 
 const SQL = await window.initSqlJs(), raw = new SQL.Database()
-for (const s of [base, portal, registrySql, eventsSql, teamSql, approxSql, stockBonusSql, receiptSql, seed]) raw.exec(s)
+for (const s of [base, portal, registrySql, eventsSql, teamSql, approxSql, stockBonusSql, receiptSql, mastersSql, seed]) raw.exec(s)
 const statement = (sql, args = []) => ({
   bind: (...a) => statement(sql, a),
   exec() {
@@ -78,6 +79,7 @@ const em = await as(C, 'POST', '/emergencies', { brand: 'Monarch', code: '', des
 await pay('emergency', em.id); await as(A, 'POST', '/admin/emergencies/' + em.id, { action: 'confirm' })
 await as(A, 'POST', '/admin/emergencies/' + em.id, { action: 'assign', engineer_id: (await as(G, 'GET', '/me')).user.id })
 raw.exec("UPDATE products SET approx=1 WHERE id IN ('demo-1','demo-5')")
+for (const [name, phone, mode, years, brands, area, source] of [['Жишээ Бат-Эрдэнэ', '99110001', 'self', 14, 'Hyundai, Sigma', 'Баянзүрх', 'facebook'], ['Жишээ Ганбаа', '99110002', 'both', 8, 'Otis', 'Хан-Уул', 'friend'], ['Жишээ Төмөр', '99110003', 'self', 21, 'Sigma', 'Баянгол', 'shop']]) await as(null, 'POST', '/masters', { name, phone, mode, years, brands, area, source })
 // Байрны баг
 await as(C, 'PUT', '/service', { service_org: 'Жишээ Лифт Сервис ХХК', service_phone: '99000011' })
 await as(C, 'POST', '/team', { name: 'Бат', phone: '99112244', rescue: '1' }); await as(C, 'POST', '/team', { name: 'Дорж', phone: '99112255' })

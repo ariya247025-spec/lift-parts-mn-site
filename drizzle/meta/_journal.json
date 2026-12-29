@@ -57,6 +57,13 @@
       "when": 1798511500000,
       "tag": "0007_receipt_org",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798512500000,
+      "tag": "0008_masters",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
 // Админ болон инженерийн харагдац. Эрхийг сервер шалгана; энд зөвхөн дэлгэц.
+import { mastersAdmin } from './portal-masters.js'
 import { fitPill } from './portal-team.js'
 import { api, box, extras, PLACES, pickBrand, pickPlace, pickType, TYPE, bubbles, CONSULT, CONTRACT, CTYPE, date, E, EMERGENCY, field, fileLink, form, LIFT, list, locate, mapLink, money, note, ORDER, photos, pill, RECEIPT, short, STOCK, upload } from './portal-ui.js'
 
@@ -15,7 +16,7 @@ const bars = (rows, name = x => x) => { const max = Math.max(1, ...rows.map(r =>
 const COLUMNS = ['district', 'address', 'label', 'brand', 'model', 'lift_type', 'made_year', 'floors', 'capacity_kg', 'source']
 
 export const staffMenu = {
-  admin: [['overview', '📊', 'Самбар'], ['a-emergency', '🚨', 'Яаралтай дуудлага'], ['a-orders', '🚚', 'Захиалга'], ['a-stock', '📦', 'Нөөцийн хүсэлт'], ['a-lifts', '🛗', 'Лифт баталгаажуулах'], ['a-registry', '🗂️', 'Лифтний сан'], ['a-orgs', '🏢', 'СӨХ, ХХК'], ['a-research', '📈', 'Зах зээлийн судалгаа'], ['a-chats', '💬', 'Асуулт, чат'], ['a-consults', '🎓', 'Зөвлөгөө'], ['a-contracts', '📄', 'Гэрээ'], ['a-receipts', '🧾', 'Баримт'], ['a-products', '🧰', 'Каталог'], ['a-faults', '🔎', 'Алдааны код'], ['a-legacy', '🗄️', 'Хуучин хүсэлт'], ['a-staff', '👷', 'Инженерүүд'], ['a-settings', '⚙️', 'Тохиргоо']],
+  admin: [['overview', '📊', 'Самбар'], ['a-emergency', '🚨', 'Яаралтай дуудлага'], ['a-orders', '🚚', 'Захиалга'], ['a-stock', '📦', 'Нөөцийн хүсэлт'], ['a-lifts', '🛗', 'Лифт баталгаажуулах'], ['a-registry', '🗂️', 'Лифтний сан'], ['a-masters', '🛠️', 'Мастер хайх'], ['a-orgs', '🏢', 'СӨХ, ХХК'], ['a-research', '📈', 'Зах зээлийн судалгаа'], ['a-chats', '💬', 'Асуулт, чат'], ['a-consults', '🎓', 'Зөвлөгөө'], ['a-contracts', '📄', 'Гэрээ'], ['a-receipts', '🧾', 'Баримт'], ['a-products', '🧰', 'Каталог'], ['a-faults', '🔎', 'Алдааны код'], ['a-legacy', '🗄️', 'Хуучин хүсэлт'], ['a-staff', '👷', 'Инженерүүд'], ['a-settings', '⚙️', 'Тохиргоо']],
   engineer: [['jobs', '📍', 'Миний ажлууд'], ['survey', '🗂️', 'Лифт бүртгэх']]
 }
 export const staffPages = {
@@ -23,7 +24,7 @@ export const staffPages = {
     async overview() {
       const [o, s] = await Promise.all([api('/admin/overview'), api('/admin/sales')])
       const real = s.byKind.filter(k => k.provider === 'qpay'), demo = s.byKind.filter(k => k.provider === 'demo'), sum = a => a.reduce((t, k) => t + k.amount, 0)
-      const m = [['a-emergency', 'Яаралтай дуудлага', o.emergencies], ['a-orders', 'Хүргэх захиалга', o.orders], ['a-stock', 'Нөөцийн хүсэлт', o.stock], ['a-chats', 'Хариулаагүй асуулт', o.chats], ['a-lifts', 'Батлах лифт', o.lifts], ['a-consults', 'Шинэ зөвлөгөө', o.consults], ['a-contracts', 'Шалгах гэрээ', o.contracts], ['a-receipts', 'Баримтын хүсэлт', o.receipts]]
+      const m = [['a-emergency', 'Яаралтай дуудлага', o.emergencies], ['a-orders', 'Хүргэх захиалга', o.orders], ['a-stock', 'Нөөцийн хүсэлт', o.stock], ['a-chats', 'Хариулаагүй асуулт', o.chats], ['a-lifts', 'Батлах лифт', o.lifts], ['a-consults', 'Шинэ зөвлөгөө', o.consults], ['a-contracts', 'Шалгах гэрээ', o.contracts], ['a-receipts', 'Баримтын хүсэлт', o.receipts], ['a-masters', 'Залгах засварчин', o.masters]]
       return box('Хийх ажил', `<div class="cards">${m.map(([p, t, n]) => `<button class="metric secondary" style="text-align:left;background:${n ? '#fff4bf' : '#fff'}" data-page="${p}"><span>${t}</span><strong>${n}</strong></button>`).join('')}</div>`)
         + box('Сүүлийн 30 хоногийн орлого', `<div class="price">${money(sum(real))}</div>${real.map(k => `<div class="split"><span>${KIND[k.kind]} (${k.count})</span><b>${money(k.amount)}</b></div>`).join('')}${demo.length ? note(`Демо төлбөр (орлогод ороогүй): ${money(sum(demo))}`) : ''}`)
         + box('Төлбөрөө дуусгаагүй захиалга', '<p>Холбогдож тусалбал борлуулалт болох боломжтой захиалгууд.</p>' + list(s.unpaid, r => `<div class="listitem"><div class="row"><strong>${money(r.total)}</strong><span class="subtle">${date(r.created_at)}</span></div>${who(r)}<p>${E(r.items)}</p></div>`, 'Алга.'))
@@ -49,6 +50,7 @@ export const staffPages = {
         + box('Сар бүрийн чиг хандлага', list(r.months, m => `<div class="listitem split"><b>${E(m.month)}</b><span>${money(m.amount)} · ${m.orders} захиалга · ${m.requests} ш нөөцийн хүсэлт</span></div>`, 'Өгөгдөл алга.'))
         + box('Хэн худалдан авч байна', list(r.segments, s => `<div class="listitem split"><b>${who[s.name] || 'Төрлөө заагаагүй'}</b><span>${s.count} захиалга · дундаж ${money(s.average)}</span></div>`, 'Өгөгдөл алга.'))
     },
+    'a-masters': mastersAdmin,
     async 'a-orgs'() {
       const r = await api('/admin/orgs'), tag = pill(['Хувиараа засварчин', 'warn'])
       return (r.fixers.length ? box('Хувиараа засвар хийдэг хүмүүс', `<p>${r.over}-аас олон СӨХ, ХХК дээр баримт авсан.</p>` + list(r.fixers, x => `<div class="listitem split"><span><b>${E(x.name)}</b><br><a href="tel:${E(x.phone)}">${E(x.phone)}</a></span><span>${x.orgs} газар · ${x.purchases} удаа<br><b>${money(x.amount)}</b></span></div>`)) : '')

@@ -10,7 +10,8 @@ export async function overview({ env }) {
     (SELECT COUNT(*) FROM consults WHERE status='new') consults,
     (SELECT COUNT(*) FROM messages m WHERE from_staff=0 AND id=(SELECT MAX(id) FROM messages WHERE user_id=m.user_id)) chats,
     (SELECT COUNT(*) FROM contracts WHERE status='signed_uploaded') contracts,
-    (SELECT COUNT(*) FROM receipts WHERE status IN ('submitted','matched'))+(SELECT COUNT(*) FROM ebarimts WHERE status NOT IN ('issued','demo')) receipts`).first()
+    (SELECT COUNT(*) FROM receipts WHERE status IN ('submitted','matched'))+(SELECT COUNT(*) FROM ebarimts WHERE status NOT IN ('issued','demo')) receipts,
+    (SELECT COUNT(*) FROM masters WHERE status='new') masters`).first()
 }
 export const adminLifts = ({ env }) => all(env.DB.prepare(`SELECT l.*,${cust} FROM lifts l JOIN users u ON u.id=l.user_id WHERE l.status IN ('pending','approved') ORDER BY l.status='approved', l.created_at DESC LIMIT 200`))
 export async function reviewLift({ env, user, params, body }) {

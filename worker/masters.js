@@ -1,0 +1,46 @@
+// Лифт засдаг хүмүүсийг олох. Утас баталгаажаагүй, ур чадвар шалгаагүй: зөвхөн залгах жагсаалт.
+import { audit, fail, mustChange, newId, normPhone, now, rateLimit, validate } from './lib.js'
+
+const SOURCES = ['site', 'facebook', 'shop', 'card', 'friend', 'admin']
+const SPEC = {
+  name: { required: true, max: 80 }, phone: { required: true }, mode: { oneOf: ['self', 'company', 'both'] }, years: { type: 'int', min: 0, max: 60 },
+  brands: { max: 200 }, area: { max: 60 }, referred_by: { max: 80 }
+}
+async function insert(env, body, source) {
+  const v = validate(body, SPEC), phone = normPhone(v.phone) || fail(422, 'Утасны дугаар буруу байна.', { phone: '8 оронтой дугаар оруулна уу.' })
+  return env.DB.prepare('INSERT INTO masters (id,phone,name,mode,years,brands,area,referred_by,source,created_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(phone) DO NOTHING')
+    .bind(newId(), phone, v.name, v.mode, v.years, v.brands, v.area, v.referred_by, source, now())
+}
+// Давхар бүртгэл дээр ч ижил хариу өгнө: хэн бүртгэлтэйг гаднаас мэдэх боломжгүй.
+export async function joinMaster({ env, req, body }) {
+  await rateLimit(env, `master:${req.headers.get('cf-connecting-ip') || 'local'}`, 20, 36e5)
+  await (await insert(env, body, SOURCES.includes(body.source) && body.source !== 'admin' ? body.source : 'site')).run()
+  return { ok: true }
+}
+export async function addMaster({ env, user, body }) {
+  await mustChange(await insert(env, body, 'admin'), 'Энэ утас жагсаалтад байна.')
+  await audit(env, user, 'master_add', null).run()
+  return { ok: true }
+}
+export async function adminMasters({ env }) {
+  const [items, bySource, likely] = (await env.DB.batch([
+    env.DB.prepare("SELECT * FROM masters ORDER BY CASE status WHEN 'new' THEN 0 WHEN 'interested' THEN 1 WHEN 'called' THEN 2 WHEN 'joined' THEN 3 ELSE 4 END, created_at DESC LIMIT 500"),
+    env.DB.prepare("SELECT source,COUNT(*) count,SUM(status='joined') joined FROM masters GROUP BY source ORDER BY count DESC"),
+    // Засварчин байж болох худалдан авагч: 2+ СӨХ, ХХК дээр баримт авсан эсвэл өөрөө мэргэжлийн гэж бүртгүүлсэн.
+    env.DB.prepare(`SELECT u.name,u.phone,u.ctype,COUNT(DISTINCT p.regno) orgs,COUNT(p.user_id) purchases FROM users u LEFT JOIN (
+        SELECT user_id,receipt_regno regno FROM orders WHERE status IN ('preparing','shipping','delivered') UNION ALL SELECT user_id,receipt_regno FROM stock_requests WHERE status IN ('reserved','issued')) p ON p.user_id=u.id
+      WHERE u.role='customer' AND u.phone NOT IN (SELECT phone FROM masters) GROUP BY u.id HAVING orgs>=2 OR u.ctype='professional' ORDER BY orgs DESC,purchases DESC LIMIT 200`)
+  ])).map(r => r.results)
+  return { items, bySource, likely }
+}
+export async function reviewMaster({ env, user, params, body }) {
+  const v = validate(body, { status: { required: true, oneOf: ['new', 'called', 'interested', 'joined', 'no'] }, note: { max: 500 } })
+  await mustChange(env.DB.prepare('UPDATE masters SET status=?,note=? WHERE id=?').bind(v.status, v.note, params[0]))
+  await audit(env, user, 'master_' + v.status, params[0]).run()
+  return { ok: true }
+}
+// Хүсэлтээр нь бүрмөсөн устгана.
+export async function removeMaster({ env, user, params }) {
+  await mustChange(env.DB.prepare('DELETE FROM masters WHERE id=?').bind(params[0])); await audit(env, user, 'master_remove', params[0]).run()
+  return { ok: true }
+}

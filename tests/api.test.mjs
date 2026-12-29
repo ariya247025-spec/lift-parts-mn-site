@@ -259,6 +259,19 @@ test('баримтаар СӨХ-тэй холбох', async () => {
   await reg(4); const six = (await admin.ok('GET', '/admin/orgs')).fixers; assert.deepEqual(six.map(x => [x.phone, x.orgs]), [['99886611', 6]]); assert.equal((await a('GET', '/admin/ebarimts')).status, 403)
   assert.equal((await a('GET', '/admin/orgs')).status, 403); assert.deepEqual(await b.ok('GET', '/work'), []); assert.equal((await b.ok('GET', '/orders')).length, 1)
 })
+test('мастер хайх: нээлттэй бүртгэл, залгах жагсаалт', async () => {
+  const g = client(), who = { name: 'Засварчин', phone: '9977 1122', mode: 'self', years: 12, brands: 'Sigma', source: 'facebook' }
+  assert.equal((await g('POST', '/masters', { name: 'x', phone: '12' })).status, 422)
+  assert.deepEqual(await g.ok('POST', '/masters', who), await g.ok('POST', '/masters', { ...who, name: 'Өөр' })) // давхар бүртгэл ил гарахгүй, дарж бичихгүй
+  await g.ok('POST', '/masters', { ...who, phone: '99771133', source: 'admin' })
+  assert.equal((await g('GET', '/admin/masters')).status, 401); assert.equal((await cust('GET', '/admin/masters')).status, 403)
+  let r = await admin.ok('GET', '/admin/masters'); const m = r.items.find(x => x.phone === '99771122')
+  assert.deepEqual([m.name, m.source, m.status], ['Засварчин', 'facebook', 'new']); assert.equal(r.items.find(x => x.phone === '99771133').source, 'site')
+  assert.ok(r.likely.some(x => x.phone === '99886611' && x.orgs === 6)); assert.ok(!r.likely.some(x => x.phone === '99886622'))
+  await admin.ok('POST', '/admin/masters', { name: 'Б', phone: '99886611' }); assert.equal((await admin('POST', '/admin/masters', { name: 'Б', phone: '99886611' })).status, 409)
+  await admin.ok('POST', '/admin/masters/' + m.id, { status: 'interested', note: 'Маргааш уулзана' }); assert.equal((await cust('POST', `/admin/masters/${m.id}/remove`, {})).status, 403)
+  await admin.ok('POST', `/admin/masters/${m.id}/remove`, {}); r = await admin.ok('GET', '/admin/masters'); assert.ok(!r.items.some(x => x.id === m.id)); assert.ok(!r.likely.some(x => x.phone === '99886611'))
+})
 test('хуучин API хэвээр', async () => {
   const photo = 'data:image/png;base64,' + PNG.toString('base64'), g = client()
   const r = await g('POST', '/reserves', { customer: 'Хуучин', phone: '99', lift: 'L', part: 'Ролик', qty: 1, photos: [photo, photo, photo] })
