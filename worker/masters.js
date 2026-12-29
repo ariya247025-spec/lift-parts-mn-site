@@ -1,5 +1,5 @@
 // Лифт засдаг хүмүүсийг олох. Утас баталгаажаагүй, ур чадвар шалгаагүй: зөвхөн залгах жагсаалт.
-import { audit, fail, mustChange, newId, normPhone, now, rateLimit, validate } from './lib.js'
+import { audit, fail, mustChange, newId, normPhone, now, rateLimit, settings, validate } from './lib.js'
 
 const SOURCES = ['site', 'facebook', 'shop', 'card', 'friend', 'admin']
 const SPEC = {
@@ -22,20 +22,27 @@ export async function addMaster({ env, user, body }) {
   await audit(env, user, 'master_add', null).run()
   return { ok: true }
 }
+const PAID = `SELECT user_id,total,created_at at FROM orders WHERE status IN ('preparing','shipping','delivered') UNION ALL SELECT user_id,total,created_at FROM stock_requests WHERE status='issued'`
+// Зорилтод хүрсэн ч нэгдээгүй хүний тоо (админы самбарт).
+export const REACHED = `(SELECT COUNT(*) FROM masters m WHERE m.status NOT IN ('joined','no') AND (SELECT COALESCE(SUM(p.total),0) FROM (${PAID}) p JOIN users u ON u.id=p.user_id WHERE u.phone=m.phone)>=(SELECT CAST(value AS INTEGER) FROM settings WHERE key='master_target'))`
 export async function adminMasters({ env }) {
   const [items, bySource, likely] = (await env.DB.batch([
-    env.DB.prepare("SELECT * FROM masters ORDER BY CASE status WHEN 'new' THEN 0 WHEN 'interested' THEN 1 WHEN 'called' THEN 2 WHEN 'joined' THEN 3 ELSE 4 END, created_at DESC LIMIT 500"),
+    // Бүртгүүлсэн бүх хүний төлөгдсөн худалдан авалт: нийт, сүүлийн 30 хоног, туршилтаас хойш.
+    env.DB.prepare(`SELECT m.*,COALESCE(SUM(p.total),0) total,COUNT(p.total) purchases,MAX(p.at) last_at,COALESCE(SUM(CASE WHEN p.at>?1 THEN p.total END),0) month,
+        COALESCE(SUM(CASE WHEN p.at>=m.trial_at THEN p.total END),0) sales
+      FROM masters m LEFT JOIN users u ON u.phone=m.phone LEFT JOIN (${PAID}) p ON p.user_id=u.id
+      GROUP BY m.id ORDER BY m.status='no',total DESC,m.status='new' DESC,m.created_at DESC LIMIT 500`).bind(now() - 30 * 864e5),
     env.DB.prepare("SELECT source,COUNT(*) count,SUM(status='joined') joined FROM masters GROUP BY source ORDER BY count DESC"),
     // Засварчин байж болох худалдан авагч: 2+ СӨХ, ХХК дээр баримт авсан эсвэл өөрөө мэргэжлийн гэж бүртгүүлсэн.
     env.DB.prepare(`SELECT u.name,u.phone,u.ctype,COUNT(DISTINCT p.regno) orgs,COUNT(p.user_id) purchases FROM users u LEFT JOIN (
         SELECT user_id,receipt_regno regno FROM orders WHERE status IN ('preparing','shipping','delivered') UNION ALL SELECT user_id,receipt_regno FROM stock_requests WHERE status IN ('reserved','issued')) p ON p.user_id=u.id
       WHERE u.role='customer' AND u.phone NOT IN (SELECT phone FROM masters) GROUP BY u.id HAVING orgs>=2 OR u.ctype='professional' ORDER BY orgs DESC,purchases DESC LIMIT 200`)
   ])).map(r => r.results)
-  return { items, bySource, likely }
+  return { items, bySource, likely, target: Number((await settings(env)).master_target) }
 }
 export async function reviewMaster({ env, user, params, body }) {
-  const v = validate(body, { status: { required: true, oneOf: ['new', 'called', 'interested', 'joined', 'no'] }, note: { max: 500 } })
-  await mustChange(env.DB.prepare('UPDATE masters SET status=?,note=? WHERE id=?').bind(v.status, v.note, params[0]))
+  const v = validate(body, { status: { required: true, oneOf: ['new', 'called', 'interested', 'trial', 'joined', 'no'] }, note: { max: 500 } })
+  await mustChange(env.DB.prepare('UPDATE masters SET status=?1,note=?2,trial_at=CASE WHEN ?1=\'trial\' THEN COALESCE(trial_at,?4) ELSE trial_at END WHERE id=?3').bind(v.status, v.note, params[0], now()))
   await audit(env, user, 'master_' + v.status, params[0]).run()
   return { ok: true }
 }

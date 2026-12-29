@@ -79,11 +79,12 @@ const em = await as(C, 'POST', '/emergencies', { brand: 'Monarch', code: '', des
 await pay('emergency', em.id); await as(A, 'POST', '/admin/emergencies/' + em.id, { action: 'confirm' })
 await as(A, 'POST', '/admin/emergencies/' + em.id, { action: 'assign', engineer_id: (await as(G, 'GET', '/me')).user.id })
 raw.exec("UPDATE products SET approx=1 WHERE id IN ('demo-1','demo-5')")
-for (const [name, phone, mode, years, brands, area, source] of [['Жишээ Бат-Эрдэнэ', '99110001', 'self', 14, 'Hyundai, Sigma', 'Баянзүрх', 'facebook'], ['Жишээ Ганбаа', '99110002', 'both', 8, 'Otis', 'Хан-Уул', 'friend'], ['Жишээ Төмөр', '99110003', 'self', 21, 'Sigma', 'Баянгол', 'shop']]) await as(null, 'POST', '/masters', { name, phone, mode, years, brands, area, source })
+for (const [name, phone, mode, years, brands, area, source] of [['Жишээ Бат-Эрдэнэ', '99110001', 'self', 14, 'Hyundai, Sigma', 'Баянзүрх', 'facebook'], ['Жишээ Ганбаа', '99110002', 'both', 8, 'Otis', 'Хан-Уул', 'friend'], ['Жишээ Төмөр', '99110003', 'self', 21, 'Sigma', 'Баянгол', 'shop'], ['Жишээ Дорж', '99112255', 'self', 11, 'Hyundai', 'Сүхбаатар дүүрэг', 'site']]) await as(null, 'POST', '/masters', { name, phone, mode, years, brands, area, source })
 // Байрны баг
 await as(C, 'PUT', '/service', { service_org: 'Жишээ Лифт Сервис ХХК', service_phone: '99000011' })
 await as(C, 'POST', '/team', { name: 'Бат', phone: '99112244', rescue: '1' }); await as(C, 'POST', '/team', { name: 'Дорж', phone: '99112255' })
 users.member = await signIn('99112244'); const mate = await signIn('99112255')
+for (const [id, n] of [['demo-4', 2], ['demo-6', 1]]) { const mo = await as(mate, 'POST', '/orders', { address: 'Жишээ хаяг', items: [{ id, qty: n }] }).catch(() => null); if (mo?.id) { const mp = await as(mate, 'POST', '/payments', { kind: 'order', ref_id: mo.id }); await as(mate, 'POST', `/payments/${mp.id}/demo`, {}) } }
 await as(users.member, 'POST', '/work/reports', { lift_id: one.id, description: '5-р давхарт зогссон, хаалга хаагдахгүй', code: 'E31', photos: [await photo(users.member)] })
 const wish = await as(mate, 'POST', '/work/parts', { lift_id: one.id, part: 'Хаалганы ролик', qty: 2, photos: [await photo(mate)] })
 await as(A, 'POST', '/admin/stock/' + wish.id, { action: 'quote', unit_price: 60000, note: 'Маргааш хүргэнэ.' })

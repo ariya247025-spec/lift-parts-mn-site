@@ -270,6 +270,13 @@ test('мастер хайх: нээлттэй бүртгэл, залгах жа�
   assert.ok(r.likely.some(x => x.phone === '99886611' && x.orgs === 6)); assert.ok(!r.likely.some(x => x.phone === '99886622'))
   await admin.ok('POST', '/admin/masters', { name: 'Б', phone: '99886611' }); assert.equal((await admin('POST', '/admin/masters', { name: 'Б', phone: '99886611' })).status, 409)
   await admin.ok('POST', '/admin/masters/' + m.id, { status: 'interested', note: 'Маргааш уулзана' }); assert.equal((await cust('POST', `/admin/masters/${m.id}/remove`, {})).status, 403)
+  // Туршилт: зөвхөн эхэлснээс хойшхи борлуулалт тоологдоно, зөвхөн админд харагдана.
+  const tm = r.items.find(x => x.phone === '99771133'), T = client(); await T.login('99771133')
+  const buy = async () => { const o = await T.ok('POST', '/orders', { address: 'x', items: [{ id: 'demo-4', qty: 1 }] }), p = await T.ok('POST', '/payments', { kind: 'order', ref_id: o.id }); await T.ok('POST', `/payments/${p.id}/demo`, {}) }
+  await buy(); await new Promise(z => setTimeout(z, 5)); await admin.ok('POST', '/admin/masters/' + tm.id, { status: 'trial' }); await buy(); await admin.ok('POST', '/admin/masters/' + tm.id, { status: 'trial', note: 'x' })
+  const seen = await admin.ok('GET', '/admin/masters'); const sold = seen.items.find(x => x.id === tm.id); assert.deepEqual([sold.total, sold.month, sold.purchases, sold.sales, seen.target], [120000, 120000, 2, 60000, 2000000])
+  assert.equal((await admin.ok('GET', '/admin/overview')).masters_reached, 0); const st = await admin.ok('GET', '/admin/settings'); await admin.ok('PUT', '/admin/settings', { ...st, master_target: '120000' }); assert.equal((await admin.ok('GET', '/admin/overview')).masters_reached, 2); await admin.ok('PUT', '/admin/settings', st)
+  assert.equal((await T('GET', '/admin/masters')).status, 403)
   await admin.ok('POST', `/admin/masters/${m.id}/remove`, {}); r = await admin.ok('GET', '/admin/masters'); assert.ok(!r.items.some(x => x.id === m.id)); assert.ok(!r.likely.some(x => x.phone === '99886611'))
 })
 test('хуучин API хэвээр', async () => {
