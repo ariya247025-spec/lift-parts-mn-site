@@ -126,6 +126,8 @@ document.addEventListener('click', e => {
 Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: ok => { ok({ coords: { latitude: 47.9185, longitude: 106.9176 } }); setTimeout(() => say('Жишээ байршил ашиглалаа.'), 50) } } })
 window.print = () => say('Урьдчилсан хувилбарт хэвлэхгүй. Бодит сайтад ажиллана.')
 
+// Туршилтын хуудас хамгаалалттай хүрээнд нээгддэг тул хөтчийн confirm цонх ажилладаггүй.
+window.confirm = () => true
 const bar = document.querySelector('#who')
 bar.onclick = e => {
   const b = e.target.closest('button'); if (!b) return
