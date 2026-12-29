@@ -1,4 +1,4 @@
-import { REACHED } from './masters.js'
+import { cut, percentOf, REACHED } from './masters.js'
 import { audit, fail, mustChange, newId, normBrand, normCode, normPhone, now, ownFiles, settings, validate } from './lib.js'
 import { all, contractState, createOrder, refundBonus, withItems } from './customer.js'
 
@@ -73,7 +73,9 @@ export async function adminStock({ env }) {
 }
 export async function quoteStock({ env, user, params, body }) {
   const v = validate(body, { action: { required: true, oneOf: ['quote', 'reject', 'issue'] }, unit_price: { type: 'int', min: 1, max: 1e9, required: body.action === 'quote' }, part: { max: 120 }, note: { max: 500, required: body.action === 'reject' } })
-  if (v.action === 'quote') await mustChange(env.DB.prepare("UPDATE stock_requests SET part=COALESCE(?4,part),unit_price=?1,total=?1*qty,deposit=(?1*qty+1)/2,admin_note=?2,status='quoted' WHERE id=?3 AND status='waiting_quote'").bind(v.unit_price, v.note, params[0], v.part))
+  // Админ ердийн үнээ бичнэ; мастер бол хувийг нь сервер өөрөө хасна.
+  const owner = v.action === 'quote' ? await env.DB.prepare('SELECT u.phone FROM stock_requests s JOIN users u ON u.id=s.user_id WHERE s.id=?').bind(params[0]).first() : null, percent = owner ? await percentOf(env, owner.phone) : 0
+  if (v.action === 'quote') await mustChange(env.DB.prepare("UPDATE stock_requests SET master_percent=?5,part=COALESCE(?4,part),unit_price=?1,total=?1*qty,deposit=CAST((?1*qty+1)/2 AS INTEGER),admin_note=?2,status='quoted' WHERE id=?3 AND status='waiting_quote'").bind(cut(v.unit_price, percent), v.note, params[0], v.part, percent))
   if (v.action === 'reject') await mustChange(env.DB.prepare("UPDATE stock_requests SET status='rejected',admin_note=? WHERE id=? AND status='waiting_quote'").bind(v.note, params[0]))
   if (v.action === 'issue') await mustChange(env.DB.prepare("UPDATE stock_requests SET status='issued' WHERE id=? AND status='reserved'").bind(params[0]))
   await audit(env, user, 'stock_' + v.action, params[0]).run()
@@ -198,7 +200,7 @@ export const getSettings = ({ env }) => settings(env)
 export async function saveSettings({ env, user, body }) {
   const v = validate(body, {
     emergency_deposit: { required: true, type: 'int', min: 180000, max: 1e8 }, consult_rate: { required: true, type: 'int', min: 1, max: 1e8 }, lift_bonus: { required: true, type: 'int', min: 1, max: 1e8 },
-    reward_enabled: { required: true, oneOf: ['0', '1'] }, reward_percent: { required: true, type: 'int', min: 1, max: 50 }, reward_threshold: { required: true, type: 'int', min: 0, max: 1e10 }, reward_max_use: { required: true, type: 'int', min: 1, max: 90 }, registry_target: { required: true, type: 'int', min: 1, max: 1e6 }, master_target: { required: true, type: 'int', min: 1, max: 1e10 }, fixer_orgs: { required: true, type: 'int', min: 1, max: 1000 },
+    reward_enabled: { required: true, oneOf: ['0', '1'] }, reward_percent: { required: true, type: 'int', min: 1, max: 50 }, reward_threshold: { required: true, type: 'int', min: 0, max: 1e10 }, reward_max_use: { required: true, type: 'int', min: 1, max: 90 }, registry_target: { required: true, type: 'int', min: 1, max: 1e6 }, master_percent: { required: true, type: 'int', min: 1, max: 50 }, master_target: { required: true, type: 'int', min: 1, max: 1e10 }, fixer_orgs: { required: true, type: 'int', min: 1, max: 1000 },
     contact_phone: { max: 20, pattern: /^[+\d\s-]{6,20}$/, message: 'Утасны дугаар буруу байна.' },
     consult_min_level: { required: true, oneOf: LEVELS }, consult_notice: { required: true, max: 1000 }, contract_required_fields: { required: true, max: 200, pattern: /^(name|phone|email|org|regno)(,\s*(name|phone|email|org|regno))*$/, message: 'name,phone,email,org,regno-оос таслалаар.' }, contract_template: { required: true, max: 50000 }
   })

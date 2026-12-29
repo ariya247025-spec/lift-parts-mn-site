@@ -237,6 +237,13 @@ test('бонусыг үнийн саналаас хасах, буцаах', asyn
   await use(cust, '1'); assert.equal((await payFor('stock', s.id)).amount, 80001)
   assert.equal((await use(cust, '0')).status, 409); assert.equal(await bal(), start - 40000)
 })
+test('урьдчилгаа үргэлж бүхэл төгрөг', async () => {
+  const c = client(); await c.login('99776655')
+  for (const [price, want] of [[100000, 50000], [100001, 50001]]) {
+    const s = await c.ok('POST', '/stock', { photos: [await c.file()] }); await admin.ok('POST', '/admin/stock/' + s.id, { action: 'quote', unit_price: price })
+    assert.equal((await c.ok('GET', '/stock')).find(x => x.id === s.id).deposit, want)
+  }
+})
 test('баримтаар СӨХ-тэй холбох', async () => {
   const a = client(), b = client(); await a.login('99886611'); await b.login('99886622')
   const buy = (c, extra) => c('POST', '/orders', { address: 'x', items: [{ id: 'demo-4', qty: 1 }], ...extra }), A = { receipt_org: 'Нарны СӨХ', receipt_regno: '7001122' }
@@ -275,7 +282,13 @@ test('мастер хайх: нээлттэй бүртгэл, залгах жа�
   const buy = async () => { const o = await T.ok('POST', '/orders', { address: 'x', items: [{ id: 'demo-4', qty: 1 }] }), p = await T.ok('POST', '/payments', { kind: 'order', ref_id: o.id }); await T.ok('POST', `/payments/${p.id}/demo`, {}) }
   await buy(); await new Promise(z => setTimeout(z, 5)); await admin.ok('POST', '/admin/masters/' + tm.id, { status: 'trial' }); await buy(); await admin.ok('POST', '/admin/masters/' + tm.id, { status: 'trial', note: 'x' })
   const seen = await admin.ok('GET', '/admin/masters'); const sold = seen.items.find(x => x.id === tm.id); assert.deepEqual([sold.total, sold.month, sold.purchases, sold.sales, seen.target], [120000, 120000, 2, 60000, 2000000])
-  assert.equal((await admin.ok('GET', '/admin/overview')).masters_reached, 0); const st = await admin.ok('GET', '/admin/settings'); await admin.ok('PUT', '/admin/settings', { ...st, master_target: '120000' }); assert.equal((await admin.ok('GET', '/admin/overview')).masters_reached, 2); await admin.ok('PUT', '/admin/settings', st)
+  assert.equal((await admin.ok('GET', '/admin/overview')).masters_reached, 0); const st = await admin.ok('GET', '/admin/settings'); await admin.ok('PUT', '/admin/settings', { ...st, master_target: '120000' }); assert.equal((await admin.ok('GET', '/admin/overview')).masters_reached, 2); 
+  // Туршилтынхан зорилтод хүрэхэд, нэгдсэн нь шууд мастерын үнээр авна; бусдад хэвээр.
+  const price = async c => (await c.ok('GET', '/products')).find(x => x.id === 'demo-4'), order = async c => (await c.ok('POST', '/orders', { address: 'x', items: [{ id: 'demo-4', qty: 1 }] })).total
+  assert.deepEqual([(await price(T)).price, (await price(T)).list_price, await order(T)], [54000, 60000, 54000]); assert.deepEqual([(await price(cust)).price, await order(cust), (await price(g)).price], [60000, 60000, 60000])
+  await admin.ok('PUT', '/admin/settings', st); assert.equal(await order(T), 60000); assert.equal((await T.ok('GET', '/me')).stats.master.active, false); assert.equal((await cust.ok('GET', '/me')).stats.master, null)
+  await admin.ok('POST', '/admin/masters/' + tm.id, { status: 'joined' }); assert.equal(await order(T), 54000)
+  const sr = await T.ok('POST', '/stock', { photos: [await T.file()] }); await admin.ok('POST', '/admin/stock/' + sr.id, { action: 'quote', unit_price: 100000 }); const q = (await T.ok('GET', '/stock'))[0]; assert.deepEqual([q.total, q.deposit, q.master_percent], [90000, 45000, 10])
   assert.equal((await T('GET', '/admin/masters')).status, 403)
   await admin.ok('POST', `/admin/masters/${m.id}/remove`, {}); r = await admin.ok('GET', '/admin/masters'); assert.ok(!r.items.some(x => x.id === m.id)); assert.ok(!r.likely.some(x => x.phone === '99886611'))
 })

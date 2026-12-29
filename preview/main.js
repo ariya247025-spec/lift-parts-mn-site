@@ -83,6 +83,7 @@ for (const [name, phone, mode, years, brands, area, source] of [['Жишээ Б�
 // Байрны баг
 await as(C, 'PUT', '/service', { service_org: 'Жишээ Лифт Сервис ХХК', service_phone: '99000011' })
 await as(C, 'POST', '/team', { name: 'Бат', phone: '99112244', rescue: '1' }); await as(C, 'POST', '/team', { name: 'Дорж', phone: '99112255' })
+users.master = await signIn('99110003'); await as(A, 'POST', '/admin/masters/' + (await as(A, 'GET', '/admin/masters')).items.find(x => x.phone === '99110003').id, { status: 'joined' })
 users.member = await signIn('99112244'); const mate = await signIn('99112255')
 for (const [id, n] of [['demo-4', 2], ['demo-6', 1]]) { const mo = await as(mate, 'POST', '/orders', { address: 'Жишээ хаяг', items: [{ id, qty: n }] }).catch(() => null); if (mo?.id) { const mp = await as(mate, 'POST', '/payments', { kind: 'order', ref_id: mo.id }); await as(mate, 'POST', `/payments/${mp.id}/demo`, {}) } }
 await as(users.member, 'POST', '/work/reports', { lift_id: one.id, description: '5-р давхарт зогссон, хаалга хаагдахгүй', code: 'E31', photos: [await photo(users.member)] })

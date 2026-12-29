@@ -6,3 +6,8 @@ CREATE TABLE masters (
 );
 --> statement-breakpoint
 INSERT INTO settings (key, value) VALUES ('master_target', '2000000') ON CONFLICT(key) DO NOTHING;
+--> statement-breakpoint
+-- Мастерын үнэ: каталогийн үнээс хасах хувь. Нэгдсэн мастерт шууд, туршилтынханд зорилтод хүрмэгц.
+INSERT INTO settings (key, value) VALUES ('master_percent', '10') ON CONFLICT(key) DO NOTHING;
+--> statement-breakpoint
+ALTER TABLE stock_requests ADD COLUMN master_percent INTEGER NOT NULL DEFAULT 0;

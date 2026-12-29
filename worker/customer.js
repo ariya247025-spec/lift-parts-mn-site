@@ -1,4 +1,5 @@
 import { known, receiptOf } from './orgs.js'
+import { cut, masterOf, percentOf } from './masters.js'
 import { teamFile } from './team.js'
 import { TYPES } from './registry.js'
 import { closeInvoice } from './payments.js'
@@ -21,7 +22,7 @@ export async function me({ env, user }) {
     (SELECT COUNT(*) FROM emergencies WHERE user_id=?1 AND status NOT IN ('closed','cancelled')) +
     (SELECT COUNT(*) FROM consults WHERE user_id=?1 AND status NOT IN ('done','cancelled')) +
     (SELECT COUNT(*) FROM stock_requests WHERE user_id=?1 AND status IN ('waiting_quote','quoted','reserved')) active`).bind(user.id).first()
-  return { user: publicUser(user), stats: row }
+  return { user: publicUser(user), stats: { ...row, master: await masterOf(env, user.phone) } }
 }
 export async function saveProfile({ env, user, body }) {
   const v = validate(body, {
@@ -108,6 +109,7 @@ export async function submitLift({ env, user, params }) {
 export async function products({ env, user }) {
   const list = await all(env.DB.prepare('SELECT id,name,description,brands,price,approx,photo_file,sprite FROM products WHERE active=1 ORDER BY created_at'))
   if (user?.role !== 'customer') return list
+  const percent = await percentOf(env, user.phone)
   const lifts = await all(env.DB.prepare('SELECT brand,model FROM lifts WHERE user_id=?').bind(user.id))
   const bought = await all(env.DB.prepare("SELECT DISTINCT i.product_id id, p.brands FROM order_items i JOIN orders o ON o.id=i.order_id JOIN products p ON p.id=i.product_id WHERE o.user_id=? AND o.status IN ('preparing','shipping','delivered')").bind(user.id))
   const split = s => String(s || '').split(',').map(normBrand).filter(Boolean)
@@ -115,7 +117,7 @@ export async function products({ env, user }) {
   return list.map(p => {
     const b = split(p.brands)
     const why = b.some(x => mine.some(m => m.includes(x))) ? 'Таны лифтэд тохирно' : boughtIds.has(p.id) ? 'Өмнө нь авсан' : b.some(x => boughtBrands.has(x)) ? 'Өмнөх худалдан авалтад тохирно' : null
-    return { ...p, why }
+    return { ...p, why, ...(percent && p.price ? { price: cut(p.price, percent), list_price: p.price } : {}) }
   }).sort((a, b) => !!b.why - !!a.why)
 }
 async function ownLift(env, user, id) {
@@ -139,7 +141,8 @@ export async function createOrder({ env, user, body }) {
   if (ids.length !== items.length) fail(422, 'Сагсанд давхардсан бараа байна.')
   const found = await all(env.DB.prepare(`SELECT id,name,price FROM products WHERE active=1 AND approx=0 AND price IS NOT NULL AND id IN (${ids.map(() => '?')})`).bind(...ids))
   if (found.length !== ids.length) fail(409, 'Зарим бараа байхгүй эсвэл үнийн санал шаардлагатай болсон байна.')
-  const id = newId(), rows = found.map(p => ({ ...p, qty: items.find(i => i.id === p.id).qty })), sum = rows.reduce((s, r) => s + r.price * r.qty, 0)
+  const percent = await percentOf(env, user.phone)
+  const id = newId(), rows = found.map(p => ({ ...p, price: cut(p.price, percent), qty: items.find(i => i.id === p.id).qty })), sum = rows.reduce((s, r) => s + r.price * r.qty, 0)
   let discount = 0
   if (use_bonus === '1') discount = usable(await rewards({ env, user }), sum)
   // Бонусыг захиалгатай нэг гүйлгээнд хасна: үлдэгдэл хүрэхгүй бол захиалга ч үүсэхгүй.
@@ -196,10 +199,10 @@ export async function stockBonus({ env, user, params, body }) {
   const free = "EXISTS (SELECT 1 FROM stock_requests WHERE id=?1 AND user_id=?2 AND status='quoted' AND total=?4) AND NOT EXISTS (SELECT 1 FROM payments WHERE kind='stock' AND ref_id=?1)"
   const done = await env.DB.batch(use === '1' ? [
     env.DB.prepare(`INSERT INTO bonuses (id,user_id,reason,amount,created_at) SELECT ?5,?2,?3,-?6,?7 WHERE (SELECT COALESCE(SUM(amount),0) FROM bonuses WHERE user_id=?2)>=?6 AND ${free}`).bind(id, user.id, reason, s.total, newId(), d, now()),
-    env.DB.prepare("UPDATE stock_requests SET discount=?1,total=total-?1,deposit=(total-?1+1)/2 WHERE id=?2 AND status='quoted' AND discount=0 AND EXISTS (SELECT 1 FROM bonuses WHERE user_id=?3 AND reason=?4)").bind(d, id, user.id, reason)
+    env.DB.prepare("UPDATE stock_requests SET discount=?1,total=total-?1,deposit=CAST((total-?1+1)/2 AS INTEGER) WHERE id=?2 AND status='quoted' AND discount=0 AND EXISTS (SELECT 1 FROM bonuses WHERE user_id=?3 AND reason=?4)").bind(d, id, user.id, reason)
   ] : [
     env.DB.prepare(`DELETE FROM bonuses WHERE user_id=?2 AND reason=?3 AND ${free}`).bind(id, user.id, reason, s.total),
-    env.DB.prepare("UPDATE stock_requests SET total=total+discount,deposit=(total+discount+1)/2,discount=0 WHERE id=?1 AND status='quoted' AND discount>0 AND NOT EXISTS (SELECT 1 FROM bonuses WHERE user_id=?2 AND reason=?3)").bind(id, user.id, reason)
+    env.DB.prepare("UPDATE stock_requests SET total=total+discount,deposit=CAST((total+discount+1)/2 AS INTEGER),discount=0 WHERE id=?1 AND status='quoted' AND discount>0 AND NOT EXISTS (SELECT 1 FROM bonuses WHERE user_id=?2 AND reason=?3)").bind(id, user.id, reason)
   ])
   if (!done[1].meta.changes) fail(409, 'Төлөв өөрчлөгдсөн байна. Хуудсаа шинэчилнэ үү.')
   return { ok: true, discount: d }

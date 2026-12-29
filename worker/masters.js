@@ -25,6 +25,15 @@ export async function addMaster({ env, user, body }) {
 const PAID = `SELECT user_id,total,created_at at FROM orders WHERE status IN ('preparing','shipping','delivered') UNION ALL SELECT user_id,total,created_at FROM stock_requests WHERE status='issued'`
 // Зорилтод хүрсэн ч нэгдээгүй хүний тоо (админы самбарт).
 export const REACHED = `(SELECT COUNT(*) FROM masters m WHERE m.status NOT IN ('joined','no') AND (SELECT COALESCE(SUM(p.total),0) FROM (${PAID}) p JOIN users u ON u.id=p.user_id WHERE u.phone=m.phone)>=(SELECT CAST(value AS INTEGER) FROM settings WHERE key='master_target'))`
+// Мастерын эрх. Админ сонгосон (туршилт/нэгдсэн) хүнд л. Утас OTP-оор баталгаажсан хэрэглэгчээр шалгана.
+export async function masterOf(env, phone) {
+  const m = await env.DB.prepare(`SELECT status,(SELECT COALESCE(SUM(p.total),0) FROM (${PAID}) p JOIN users u ON u.id=p.user_id WHERE u.phone=m.phone) total FROM masters m WHERE phone=? AND status IN ('trial','joined')`).bind(phone).first()
+  if (!m) return null
+  const s = await settings(env), target = Number(s.master_target), active = m.status === 'joined' || m.total >= target
+  return { active, total: m.total, target, percent: Number(s.master_percent) }
+}
+export const percentOf = async (env, phone) => { const m = await masterOf(env, phone); return m?.active ? m.percent : 0 }
+export const cut = (price, percent) => price && percent ? Math.max(1, Math.round(price * (100 - percent) / 100)) : price
 export async function adminMasters({ env }) {
   const [items, bySource, likely] = (await env.DB.batch([
     // Бүртгүүлсэн бүх хүний төлөгдсөн худалдан авалт: нийт, сүүлийн 30 хоног, туршилтаас хойш.
@@ -38,7 +47,7 @@ export async function adminMasters({ env }) {
         SELECT user_id,receipt_regno regno FROM orders WHERE status IN ('preparing','shipping','delivered') UNION ALL SELECT user_id,receipt_regno FROM stock_requests WHERE status IN ('reserved','issued')) p ON p.user_id=u.id
       WHERE u.role='customer' AND u.phone NOT IN (SELECT phone FROM masters) GROUP BY u.id HAVING orgs>=2 OR u.ctype='professional' ORDER BY orgs DESC,purchases DESC LIMIT 200`)
   ])).map(r => r.results)
-  return { items, bySource, likely, target: Number((await settings(env)).master_target) }
+  return { items, bySource, likely, target: Number((await settings(env)).master_target), percent: Number((await settings(env)).master_percent) }
 }
 export async function reviewMaster({ env, user, params, body }) {
   const v = validate(body, { status: { required: true, oneOf: ['new', 'called', 'interested', 'trial', 'joined', 'no'] }, note: { max: 500 } })
