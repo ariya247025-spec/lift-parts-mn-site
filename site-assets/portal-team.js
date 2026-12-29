@@ -1,5 +1,5 @@
 // Байрны баг: СӨХ-ны тохиргоо ба лифтчин, инженер, механикийн дэлгэц
-import { api, box, date, E, field, form, list, note, photos, pill, STOCK, toast, upload } from './portal-ui.js'
+import { api, box, date, E, field, form, list, money, note, photos, pill, STOCK, toast, upload } from './portal-ui.js'
 
 export const ROLE = { attendant: 'Лифтчин', engineer: 'Инженер', mechanic: 'Механик' }
 const more = (title, body, open) => `<details ${open ? 'open' : ''}><summary>${title}</summary>${body}</details>`
@@ -11,7 +11,7 @@ export const teamPages = (state, sos) => ({
   async team() {
     const [t, lifts] = await Promise.all([api('/team'), api('/lifts')])
     return box('Гэрээт засварын компани', '<p>Лифт эвдрэхэд лифтчин энэ дугаарт шууд залгана.</p>' + form('service', `<div class="grid2">${field('ХХК-ийн нэр', 'service_org', { value: t.service_org, req: true })}${field('Дуудлагын утас', 'service_phone', { type: 'tel', value: t.service_phone, req: true })}</div>`, 'Хадгалах'))
-      + box('Лифтчин, инженер, механик', '<p>Нэмсэн хүн өөрийн утсаар нэвтэрч дуудлага, сэлбэгийн хүсэлт илгээнэ. Үнэ, төлбөр зөвхөн танд харагдана.</p>' + list(t.members, m => `<div class="listitem split"><span><b>${E(m.name)}</b><br><span class="subtle">${ROLE[m.role]} · ${E(m.phone)}</span></span><button class="secondary small" data-act="removeMember" data-id="${m.id}">Хасах</button></div>`, 'Хүн нэмээгүй байна.')
+      + box('Лифтчин, инженер, механик', '<p>Нэмсэн хүн өөрийн утсаар нэвтэрч дуудлага, сэлбэгийн хүсэлт илгээнэ. Үнийг та болон лифтчин харна. Инженер, механикт үнэ харагдахгүй.</p>' + list(t.members, m => `<div class="listitem split"><span><b>${E(m.name)}</b><br><span class="subtle">${ROLE[m.role]} · ${E(m.phone)}</span></span><button class="secondary small" data-act="removeMember" data-id="${m.id}">Хасах</button></div>`, 'Хүн нэмээгүй байна.')
         + more('+ Хүн нэмэх', form('member', `<div class="grid2">${field('Үүрэг', 'role', { options: Object.entries(ROLE) })}${field('Нэр', 'name', { req: true })}</div>${field('Утас', 'phone', { type: 'tel', req: true })}`, 'Нэмэх'), !t.members.length))
       + box('Лифтний QR наалт', '<p>Хэвлээд лифтэндээ наана. Лифтчин уншуулахад тухайн лифтийн хуудас нээгдэнэ.</p>' + (lifts.length ? `<div class="links">${lifts.map(l => `<button data-page="qr" data-arg="${l.id}">🔳 ${E(l.name)}</button>`).join('')}</div>` : '<button data-page="profile" data-arg="new">+ Эхлээд лифтээ нэмэх</button>'))
       + box('Эвдрэлийн түүх', list(t.breakdowns, r => broken(r), 'Эвдрэл бүртгэгдээгүй байна.'))
@@ -25,7 +25,7 @@ export const teamPages = (state, sos) => ({
   },
   // Лифтчин, инженер, механик
   async work() {
-    const all = await api('/work'), here = state.arg && all.find(b => b.lifts.some(l => l.id === state.arg))
+    const pre = state.prefill, all = await api('/work'), here = state.arg && all.find(b => b.lifts.some(l => l.id === state.arg))
     if (!all.length || (state.arg && !here)) return sos() + box('Та энэ байрны жагсаалтад алга', '<p>СӨХ-ны удирдлагадаа хэлж, утасны дугаараа “Байр, лифтчин” хэсэгт нэмүүлнэ үү.</p>')
     return (here ? [here] : all).map(b => {
       const lift = field('Аль лифт', 'lift_id', { value: state.arg || (b.lifts.length === 1 ? b.lifts[0].id : ''), options: [['', 'Сонгоно уу'], ...b.lifts.map(l => [l.id, `${l.name}${l.brand ? ' · ' + l.brand : ''}`])], req: true })
@@ -35,18 +35,18 @@ export const teamPages = (state, sos) => ({
       }
       return box(E(b.org), `<p>${b.service_org ? `Гэрээт компани: <b>${E(b.service_org)}</b>` : ''}</p>`, pill([ROLE[b.role], 'ok'])) + sos(b)
         + box('🔧 Лифт эвдэрсэн', b.lifts.length ? more('Эвдрэл бүртгэх', form('report', `${lift}${field('Юу болсон бэ?', 'description', { area: true, ph: 'Жишээ: 5-р давхарт зогссон, хаалга хаагдахгүй', req: true })}${field('Алдааны код (байвал)', 'code')}${upload('Зураг (заавал биш)', 'photos', { multi: 5 })}`, 'Бүртгэх'), !!state.arg) : '<p>СӨХ лифтээ бүртгээгүй байна.</p>')
-        + box('📷 Сэлбэг хэрэгтэй', b.lifts.length ? '<p>Үнийн санал СӨХ-д очно.</p>' + more('Сэлбэг хүсэх', form('part', `${lift}${upload('Сэлбэгийн зураг (5 хүртэл)', 'photos', { multi: 5, req: true })}${field('Сэлбэгийн нэр, загвар (мэдвэл)', 'part')}${field('Тоо', 'qty', { type: 'number', value: 1, attrs: 'min="1"' })}${field('Тайлбар', 'description')}`, 'Илгээх')) : '<p>СӨХ лифтээ бүртгээгүй байна.</p>')
+        + box('📷 Сэлбэг хэрэгтэй', b.lifts.length ? `<p>Үнийн санал СӨХ-д очно.${b.role === 'attendant' ? ' Та ч бас харна.' : ''}</p>` + more('Сэлбэг хүсэх', form('part', `<input type="hidden" name="product_id" value="${E(pre.product_id)}">${lift}${upload('Сэлбэгийн зураг (5 хүртэл)', 'photos', { multi: 5, req: !pre.product_id })}${field('Сэлбэгийн нэр, загвар (мэдвэл)', 'part', { value: pre.part })}${field('Тоо', 'qty', { type: 'number', value: 1, attrs: 'min="1"' })}${field('Тайлбар', 'description')}`, 'Илгээх'), !!pre.part) : '<p>СӨХ лифтээ бүртгээгүй байна.</p>')
         + box('Дуудлага', list(b.breakdowns, r => broken(r, act(r, more('Засагдсан гэж тэмдэглэх', form('closeReport', field('Хийсэн ажил', 'fix_note', { area: true, req: true }), 'Хаах', { id: r.id })))), 'Дуудлага алга.'))
-        + box('Сэлбэгийн хүсэлт', list(b.parts, r => `<div class="listitem"><div class="row"><strong>${E(r.part)} × ${r.qty}</strong>${pill(r.status === 'quoted' ? ['СӨХ шийдвэрлэж байна', 'wait'] : STOCK[r.status])}</div><p>${E(r.lift)}${r.description ? ' · ' + E(r.description) : ''}</p>${photos(r.photos)}${fitPill(r)}${b.role !== 'attendant' && ['waiting_quote', 'quoted'].includes(r.status) ? more(r.fit ? 'Дүгнэлтээ өөрчлөх' : 'Таарах эсэхийг баталгаажуулах', form('fit', field('Энэ лифтэд таарах уу?', 'fit', { value: r.fit, options: [['yes', 'Таарна'], ['no', 'Таарахгүй']] }) + field('Тайлбар (таарахгүй бол заавал)', 'fit_note', { value: r.fit_note }), 'Хадгалах', { id: r.id })) : ''}</div>`, 'Хүсэлт алга.'))
+        + box('Сэлбэгийн хүсэлт', list(b.parts, r => `<div class="listitem"><div class="row"><strong>${E(r.part)} × ${r.qty}</strong>${pill(r.status === 'quoted' ? ['СӨХ шийдвэрлэж байна', 'wait'] : STOCK[r.status])}</div><p>${E(r.lift)}${r.description ? ' · ' + E(r.description) : ''}</p>${r.total ? `<p>Бодит үнэ: <b>${money(r.total)}</b></p>${r.admin_note ? note(E(r.admin_note)) : ''}` : ''}${photos(r.photos)}${fitPill(r)}${b.role !== 'attendant' && ['waiting_quote', 'quoted'].includes(r.status) ? more(r.fit ? 'Дүгнэлтээ өөрчлөх' : 'Таарах эсэхийг баталгаажуулах', form('fit', field('Энэ лифтэд таарах уу?', 'fit', { value: r.fit, options: [['yes', 'Таарна'], ['no', 'Таарахгүй']] }) + field('Тайлбар (таарахгүй бол заавал)', 'fit_note', { value: r.fit_note }), 'Хадгалах', { id: r.id })) : ''}</div>`, 'Хүсэлт алга.'))
     }).join('')
   }
 })
-export const teamForms = {
+export const teamForms = state => ({
   async service(v, key) { await api('/service', 'PUT', v, key); return 'Хадгалагдлаа.' },
   async member(v, key) { await api('/team', 'POST', v, key); return 'Нэмэгдлээ. Утсаараа нэвтрэхийг нь хэлээрэй.' },
   async report(v, key) { await api('/work/reports', 'POST', v, key); return 'Бүртгэгдлээ. Одоо гэрээт компани руугаа залгаарай.' },
-  async part(v, key) { await api('/work/parts', 'POST', v, key); return 'Илгээгдлээ. Үнэ гармагц СӨХ-д харагдана.' },
+  async part(v, key) { await api('/work/parts', 'POST', v, key); state.prefill = {}; return 'Илгээгдлээ. Үнэ гармагц СӨХ-д харагдана.' },
   async closeReport(v, key, id) { await api(`/work/reports/${id}/close`, 'POST', v, key); return 'Дуудлага хаагдлаа.' },
   async fit(v, key, id) { await api(`/work/parts/${id}/fit`, 'POST', v, key); return 'Дүгнэлт хадгалагдлаа.' }
-}
+})
 export const teamActs = refresh => ({ async removeMember(b) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Итгэлтэй байна уу?'; return } await api(`/team/${b.dataset.id}/remove`, 'POST', {}); toast('Хасагдлаа.'); await refresh() } })

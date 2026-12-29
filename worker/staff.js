@@ -32,11 +32,11 @@ export async function reviewLift({ env, user, params, body }) {
 
 export const adminProducts = ({ env }) => all(env.DB.prepare('SELECT * FROM products ORDER BY active DESC, created_at'))
 export async function saveProduct({ env, user, body }) {
-  const v = validate(body, { id: {}, name: { required: true, max: 120 }, description: { max: 1000 }, brands: { max: 300 }, price: { type: 'int', min: 1, max: 1e9 }, photo_file: {}, active: { oneOf: ['1', '0'] } })
+  const v = validate(body, { id: {}, name: { required: true, max: 120 }, description: { max: 1000 }, brands: { max: 300 }, price: { type: 'int', min: 1, max: 1e9 }, photo_file: {}, active: { oneOf: ['1', '0'] }, approx: { oneOf: ['1', '0'] } })
   await ownFiles(env, user, [v.photo_file], true)
-  const args = [v.name, v.description || '', v.brands || '', v.price, Number(v.active ?? 1)]
-  if (v.id) await mustChange(env.DB.prepare('UPDATE products SET name=?,description=?,brands=?,price=?,active=?,photo_file=COALESCE(?,photo_file) WHERE id=?').bind(...args, v.photo_file, v.id), 'Бараа олдсонгүй.')
-  else await env.DB.prepare('INSERT INTO products (name,description,brands,price,active,photo_file,id,created_at) VALUES (?,?,?,?,?,?,?,?)').bind(...args, v.photo_file, newId(), now()).run()
+  const args = [v.name, v.description || '', v.brands || '', v.price, Number(v.active ?? 1), Number(v.approx ?? 0)]
+  if (v.id) await mustChange(env.DB.prepare('UPDATE products SET name=?,description=?,brands=?,price=?,active=?,approx=?,photo_file=COALESCE(?,photo_file) WHERE id=?').bind(...args, v.photo_file, v.id), 'Бараа олдсонгүй.')
+  else await env.DB.prepare('INSERT INTO products (name,description,brands,price,active,approx,photo_file,id,created_at) VALUES (?,?,?,?,?,?,?,?,?)').bind(...args, v.photo_file, newId(), now()).run()
   if (v.photo_file) await env.DB.prepare('UPDATE files SET is_public=1 WHERE id=? AND owner_id=?').bind(v.photo_file, user.id).run()
   return { ok: true }
 }

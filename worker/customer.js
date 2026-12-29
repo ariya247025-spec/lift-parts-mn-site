@@ -105,7 +105,7 @@ export async function submitLift({ env, user, params }) {
 
 // ---- Каталог, захиалга
 export async function products({ env, user }) {
-  const list = await all(env.DB.prepare('SELECT id,name,description,brands,price,photo_file,sprite FROM products WHERE active=1 ORDER BY created_at'))
+  const list = await all(env.DB.prepare('SELECT id,name,description,brands,price,approx,photo_file,sprite FROM products WHERE active=1 ORDER BY created_at'))
   if (user?.role !== 'customer') return list
   const lifts = await all(env.DB.prepare('SELECT brand,model FROM lifts WHERE user_id=?').bind(user.id))
   const bought = await all(env.DB.prepare("SELECT DISTINCT i.product_id id, p.brands FROM order_items i JOIN orders o ON o.id=i.order_id JOIN products p ON p.id=i.product_id WHERE o.user_id=? AND o.status IN ('preparing','shipping','delivered')").bind(user.id))
@@ -133,7 +133,7 @@ export async function createOrder({ env, user, body }) {
   if (!Array.isArray(items) || !items.length || items.length > 50 || items.some(i => typeof i?.id !== 'string' || !Number.isInteger(i.qty) || i.qty < 1 || i.qty > 999)) fail(422, 'Сагс хоосон эсвэл буруу байна.')
   const ids = [...new Set(items.map(i => i.id))]
   if (ids.length !== items.length) fail(422, 'Сагсанд давхардсан бараа байна.')
-  const found = await all(env.DB.prepare(`SELECT id,name,price FROM products WHERE active=1 AND price IS NOT NULL AND id IN (${ids.map(() => '?')})`).bind(...ids))
+  const found = await all(env.DB.prepare(`SELECT id,name,price FROM products WHERE active=1 AND approx=0 AND price IS NOT NULL AND id IN (${ids.map(() => '?')})`).bind(...ids))
   if (found.length !== ids.length) fail(409, 'Зарим бараа байхгүй эсвэл үнийн санал шаардлагатай болсон байна.')
   const id = newId(), rows = found.map(p => ({ ...p, qty: items.find(i => i.id === p.id).qty })), sum = rows.reduce((s, r) => s + r.price * r.qty, 0)
   let discount = 0
@@ -165,8 +165,13 @@ export async function withItems(env, orders) {
 export const listOrders = async ({ env, user }) => withItems(env, await all(env.DB.prepare('SELECT * FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 100').bind(user.id)))
 
 // ---- Нөөцийн хүсэлт
+// Каталогийн барааны бодит үнийг зураггүй асууж болно.
+export async function catalogName(env, id) {
+  return id ? (await env.DB.prepare('SELECT name FROM products WHERE id=? AND active=1').bind(id).first() || fail(409, 'Бараа каталогоос хасагдсан байна.')).name : null
+}
 export async function createStock({ env, user, body }) {
-  const v = validate(body, { part: { max: 120 }, description: { max: 1000 }, qty: { type: 'int', min: 1, max: 9999 }, photos: { required: true, type: 'files', max: 5, message: 'Сэлбэгийнхээ зургийг оруулна уу.' }, lift_id: {} })
+  const v = validate(body, { part: { max: 120 }, description: { max: 1000 }, qty: { type: 'int', min: 1, max: 9999 }, photos: { required: !body.product_id, type: 'files', max: 5, message: 'Сэлбэгийнхээ зургийг оруулна уу.' }, lift_id: {}, product_id: {} })
+  v.photos ||= []; v.part = await catalogName(env, v.product_id) || v.part
   await ownLift(env, user, v.lift_id)
   await ownFiles(env, user, v.photos, true)
   const id = newId()

@@ -211,9 +211,17 @@ test('байрны баг: лифтчин, механик, СӨХ', async () => 
   assert.equal((await att('POST', `/work/parts/${p.id}/fit`, { fit: 'yes' })).status, 403); assert.equal((await mech('POST', `/work/parts/${p.id}/fit`, { fit: 'no' })).status, 422)
   await mech.ok('POST', `/work/parts/${p.id}/fit`, { fit: 'yes' })
   const [w] = await mech.ok('GET', '/work'); assert.equal(w.breakdowns[0].status, 'done'); assert.equal(w.parts.find(x => x.id === p.id).fit, 'yes'); assert.doesNotMatch(JSON.stringify(w), /total|deposit|unit_price/)
+  assert.equal((await att.ok('GET', '/work'))[0].parts.find(x => x.id === p.id).total, 1000)
   assert.equal((await mech('POST', '/payments', { kind: 'stock', ref_id: p.id })).status, 409); await payFor('stock', p.id)
   const m = (await cust.ok('GET', '/team')).members.find(x => x.phone === '99557722'); assert.equal((await other('POST', `/team/${m.id}/remove`, {})).status, 409)
   await cust.ok('POST', `/team/${m.id}/remove`, {}); assert.deepEqual(await mech.ok('GET', '/work'), []); assert.equal((await mech('GET', '/files/' + pic)).status, 404)
+})
+test('ойролцоо үнэ: шууд худалдахгүй, зураггүй бодит үнэ асууна', async () => {
+  await admin.ok('POST', '/admin/products', { name: 'Ойролцоо бараа', price: '50000', approx: '1' })
+  const p = (await cust.ok('GET', '/products')).find(x => x.name === 'Ойролцоо бараа'); assert.equal(p.approx, 1)
+  assert.equal((await cust('POST', '/orders', { address: 'x', items: [{ id: p.id, qty: 1 }] })).status, 409)
+  const s = await cust.ok('POST', '/stock', { product_id: p.id, part: 'өөр', photos: [] }); assert.equal((await cust.ok('GET', '/stock')).find(x => x.id === s.id).part, 'Ойролцоо бараа')
+  assert.equal((await cust('POST', '/stock', { product_id: 'байхгүй' })).status, 409); assert.equal((await cust('POST', '/stock', { photos: [] })).status, 422)
 })
 test('хуучин API хэвээр', async () => {
   const photo = 'data:image/png;base64,' + PNG.toString('base64'), g = client()

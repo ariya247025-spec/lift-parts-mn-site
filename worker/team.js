@@ -1,5 +1,6 @@
 // Байрны баг. СӨХ эзэмшинэ; лифтчин, инженер, механик утасны дугаараараа нэвтэрч зөвхөн тухайн СӨХ-ны лифттэй ажиллана.
-// Үнэ, төлбөр зөвхөн СӨХ-д харагдана.
+// СӨХ, лифтчин нэг баг: үнийг хоёулаа харна. Төлбөрийг СӨХ хийнэ. Гэрээт ХХК-ийн инженер, механикт үнэ харагдахгүй.
+import { catalogName } from './customer.js'
 import { fail, mustChange, newId, normPhone, now, ownFiles, rateLimit, validate } from './lib.js'
 
 const ROLES = { attendant: 'Лифтчин', engineer: 'Инженер', mechanic: 'Механик' }
@@ -36,7 +37,7 @@ export async function work({ env, user }) {
     ...b,
     lifts: await all(env.DB.prepare('SELECT id,name,address,brand,model FROM lifts WHERE user_id=? ORDER BY created_at').bind(b.id)),
     breakdowns: await breakdowns(env, b.id),
-    parts: (await all(env.DB.prepare('SELECT s.id,s.part,s.description,s.qty,s.photos,s.status,s.requested_by,s.fit,s.fit_by,s.fit_note,s.created_at,l.name lift FROM stock_requests s JOIN lifts l ON l.id=s.lift_id WHERE s.user_id=? ORDER BY s.created_at DESC LIMIT 30').bind(b.id))).map(parse)
+    parts: (await all(env.DB.prepare(`SELECT s.id,s.part,s.description,s.qty,s.photos,s.status,s.requested_by,s.fit,s.fit_by,s.fit_note,s.created_at,${b.role === 'attendant' ? 's.total,s.admin_note,' : ''}l.name lift FROM stock_requests s JOIN lifts l ON l.id=s.lift_id WHERE s.user_id=? ORDER BY s.created_at DESC LIMIT 30`).bind(b.id))).map(parse)
   })))
 }
 // Лифтээр нь дамжуулан гишүүнчлэлийг шалгана.
@@ -67,7 +68,8 @@ export async function closeReport({ env, user, params, body }) {
 }
 // Хүсэлт СӨХ-ны нэр дээр үүснэ: үнийг СӨХ хараад төлнө.
 export async function requestPart({ env, user, body }) {
-  const v = validate(body, { lift_id: { required: true, max: 64 }, part: { max: 120 }, description: { max: 1000 }, qty: { type: 'int', min: 1, max: 9999 }, photos: { required: true, type: 'files', max: 5, message: 'Сэлбэгийн зургийг оруулна уу.' } })
+  const v = validate(body, { lift_id: { required: true, max: 64 }, part: { max: 120 }, description: { max: 1000 }, qty: { type: 'int', min: 1, max: 9999 }, photos: { required: !body.product_id, type: 'files', max: 5, message: 'Сэлбэгийн зургийг оруулна уу.' }, product_id: {} })
+  v.photos ||= []; v.part = await catalogName(env, v.product_id) || v.part
   const m = await member(env, user, v.lift_id), id = newId()
   await ownFiles(env, user, v.photos, true)
   await env.DB.batch([

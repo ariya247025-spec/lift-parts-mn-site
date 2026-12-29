@@ -31,7 +31,7 @@ function go(page, arg = null) {
 function route() { const [p, a] = location.hash.slice(1).split('/'); state.page = p || 'home'; state.arg = a || null; track('page', state.page); render(true) }
 
 // ---- Хуудсууд
-const productCard = p => `<article class="product">${visual(p)}<div class="body">${p.why ? `<div>${pill([p.why, 'ok'])}</div>` : ''}<h3>${E(p.name)}</h3><div class="subtle">${E(p.description)}</div>${p.brands ? `<div class="subtle">Тохирох: ${E(p.brands)}</div>` : ''}<div class="price">${p.price ? money(p.price) : 'Үнийн санал'}</div>${p.price ? `<button class="small" data-act="add" data-id="${E(p.id)}" data-name="${E(p.name)}" data-price="${p.price}">Сагсанд нэмэх</button>` : `<button class="small secondary" data-act="ask" data-name="${E(p.name)}">Үнийн санал авах</button>`}</div></article>`
+const productCard = p => `<article class="product">${visual(p)}<div class="body">${p.why ? `<div>${pill([p.why, 'ok'])}</div>` : ''}<h3>${E(p.name)}</h3><div class="subtle">${E(p.description)}</div>${p.brands ? `<div class="subtle">Тохирох: ${E(p.brands)}</div>` : ''}<div class="price">${p.price ? (p.approx ? '≈ ' : '') + money(p.price) : 'Үнийн санал'}</div>${p.price && p.approx ? '<div class="subtle">Ойролцоо үнэ. Бодит үнэ өөр байж болно.</div>' : ''}${p.price && !p.approx ? `<button class="small" data-act="add" data-id="${E(p.id)}" data-name="${E(p.name)}" data-price="${p.price}">Сагсанд нэмэх</button>` : `<button class="small secondary" data-act="ask" data-id="${E(p.id)}" data-name="${E(p.name)}">Бодит үнэ авах</button>`}</div></article>`
 const cartBar = () => cart.length ? `<div class="cartbar row"><strong>Сагс: ${cartCount()} ш · ${money(cartTotal())}</strong><button data-page="cart">Захиалах →</button></div>` : ''
 
 const telOf = () => (state.cfg.phone || '').replace(/[^+\d]/g, '')
@@ -103,8 +103,8 @@ const pages = {
     return (live.length ? box('Явагдаж буй хүсэлт', `<div class="links">${live.map(([p, n, s]) => `<button data-page="${p}"><span>${E(n)}<br>${pill(s)}</span></button>`).join('')}</div>`) : '') + box('Миний захиалга, хүргэлт', list(items, o => `<div class="listitem"><div class="row"><strong>${short(o.id)} · ${money(o.total)}</strong>${pill(ORDER[o.status])}</div><p>${o.items.map(i => `${E(i.name)} × ${i.qty}`).join(', ')}</p>${o.discount ? `<p>Бонусоор: −${money(o.discount)}</p>` : ''}<p class="subtle">${date(o.created_at)} · ${E(o.address)}</p>${track.includes(o.status) ? track.map((t, i) => `<div class="step"><b>${track.indexOf(o.status) >= i ? '✓' : i + 1}</b><div>${ORDER[t][0]}</div></div>`).join('') : ''}${nextStep(hint[o.status])}${o.delivery_note ? note(E(o.delivery_note)) : ''}<div class="row" style="margin-top:10px;justify-content:flex-start">${o.status === 'awaiting_payment' ? payButton('order', o.id, o.total) + `<button class="secondary small" data-act="cancelOrder" data-id="${o.id}">Цуцлах</button>` : `<button class="secondary small" data-act="reorder" data-items="${E(JSON.stringify(o.items.map(i => [i.product_id, i.qty])))}">Дахин захиалах</button>`}</div></div>`, 'Захиалга байхгүй байна.'))
   },
   async reserve() {
-    const [items, lifts] = await Promise.all([api('/stock'), api('/lifts')]), part = state.prefill.part || ''
-    return box('Сэлбэгийн үнэ асуух', '<p>Сэлбэгийнхээ зургийг илгээнэ үү. Нэрийг нь мэдэхгүй байсан ч болно.</p>' + form('stock', `${upload('Сэлбэгийн зураг (5 хүртэл)', 'photos', { multi: 5, req: true })}<details ${part ? 'open' : ''}><summary>Нэмэлт мэдээлэл (заавал биш)</summary>${field('Сэлбэгийн нэр', 'part', { value: part })}${field('Тоо ширхэг', 'qty', { type: 'number', value: 1, attrs: 'min="1"' })}${lifts.length ? pickLift(lifts) : ''}${field('Тайлбар', 'description', { area: true, ph: 'Загвар, хэмжээ, асуудал…' })}</details>`, 'Үнэ асуух'))
+    const [items, lifts] = await Promise.all([api('/stock'), api('/lifts')]), part = state.prefill.part || '', pid = state.prefill.product_id || ''
+    return box('Сэлбэгийн үнэ асуух', (pid ? `<p><b>${E(part)}</b> сэлбэгийн бодит үнийг бид гаргаж өгнө. Зураг заавал биш.</p>` : '<p>Сэлбэгийнхээ зургийг илгээнэ үү. Нэрийг нь мэдэхгүй байсан ч болно.</p>') + form('stock', `<input type="hidden" name="product_id" value="${E(pid)}">${upload('Сэлбэгийн зураг (5 хүртэл)', 'photos', { multi: 5, req: !pid })}<details ${part ? 'open' : ''}><summary>Нэмэлт мэдээлэл (заавал биш)</summary>${field('Сэлбэгийн нэр', 'part', { value: part })}${field('Тоо ширхэг', 'qty', { type: 'number', value: 1, attrs: 'min="1"' })}${lifts.length ? pickLift(lifts) : ''}${field('Тайлбар', 'description', { area: true, ph: 'Загвар, хэмжээ, асуудал…' })}</details>`, 'Үнэ асуух'))
       + box('Миний үнийн хүсэлт', list(items, r => `<div class="listitem"><div class="row"><strong>${E(r.part)} × ${r.qty}</strong>${pill(STOCK[r.status])}</div>${r.requested_by ? `<p>👷 ${E(r.requested_by)}</p>` : ''}${r.description ? `<p>${E(r.description)}</p>` : ''}${photos(r.photos)}${r.status === 'quoted' && r.requested_by && !r.fit ? note('Төлөхөөсөө өмнө инженер, механикаараа таарахыг нь баталгаажуулаарай.') : ''}${fitPill(r)}${nextStep({ waiting_quote: 'Бид үнэ гаргаж байна. Танаас хийх зүйл алга.', quoted: 'Үнэ гарлаа. 50%-ийг төлбөл агуулахад нөөцөлнө.', reserved: 'Сэлбэг тань нөөцлөгдсөн. Бид авах цагийг тохирно.' }[r.status])}${r.total ? `<p>Нийт: <b>${money(r.total)}</b> · Урьдчилгаа 50%: <b>${money(r.deposit)}</b></p>` : ''}${r.admin_note ? note(E(r.admin_note)) : ''}${r.status === 'quoted' ? payButton('stock', r.id, r.deposit) : ''}</div>`, 'Одоогоор хүсэлт байхгүй.'))
   },
   async emergency() {
@@ -218,7 +218,7 @@ const forms = {
     await loadMe(); go('profile'); return false
   },
   async order(v, key) { const r = await api('/orders', 'POST', { ...v, items: cart.map(i => ({ id: i.id, qty: i.qty })) }, key); cart = []; saveCart(); await afterCreate('order', r.id, 'orders'); return false },
-  async stock(v, key) { await api('/stock', 'POST', v, key); state.prefill = {}; return 'Зураг илгээгдлээ. Үнэ гармагц энд харагдана.' },
+  async stock(v, key) { await api('/stock', 'POST', v, key); state.prefill = {}; return 'Хүсэлт илгээгдлээ. Үнэ гармагц энд харагдана.' },
   async emergency(v, key) { const r = await api('/emergencies', 'POST', v, key); await refresh(); if (r.status === 'new') return 'Дуудлага бүртгэгдлээ. Бид удахгүй залгана.'; try { await pay('emergency', r.id) } catch (e) { toast(e.message) } return false },
   async rate(v, key, id) { await api(`/emergencies/${id}/rate`, 'POST', v, key); return 'Баярлалаа. Дуудлага хаагдлаа.' },
   async diagnosis(v) {
@@ -241,7 +241,7 @@ const acts = {
   liftBack() { showStep(state.step - 1) },
   async cancelOrder(b) { await api(`/orders/${b.dataset.id}/cancel`, 'POST', {}); toast('Захиалга цуцлагдлаа.'); await refresh() },
   research() { try { localStorage.setItem('lp-research', researchOff() ? 'on' : 'off') } catch { /* хувийн горим */ } researchNote() },
-  ask(b) { track('ask', b.dataset.name); state.prefill = { part: b.dataset.name }; go('reserve') },
+  ask(b) { track('ask', b.dataset.name); state.prefill = { part: b.dataset.name, product_id: b.dataset.id }; go(worker() ? 'work' : 'reserve') },
   async reorder(b) {
     const now = await api('/products'); let skipped = 0
     for (const [id, qty] of JSON.parse(b.dataset.items)) { const p = now.find(x => x.id === id && x.price); if (p) addCart(p, qty); else skipped++ }
@@ -299,7 +299,7 @@ setInterval(async () => {
 }, 10000)
 
 $('#loginEntry').onclick = () => go(!state.user ? 'login' : state.user.role === 'customer' ? 'me' : Object.keys(staffPages[state.user.role])[0])
-bind({ ...forms, ...teamForms }, Object.assign(acts, teamActs(refresh)), go, async out => { if (out !== false) await refresh() })
+bind({ ...forms, ...teamForms(state) }, Object.assign(acts, teamActs(refresh)), go, async out => { if (out !== false) await refresh() })
 addEventListener('hashchange', route)
 // 6 орон бөглөгдмөгц өөрөө нэвтэрнэ.
 document.addEventListener('input', e => { if (e.target.name === 'code' && e.target.closest('[data-form=login]')) { e.target.value = e.target.value.replace(/\D/g, ''); if (e.target.value.length === 6) e.target.form.requestSubmit() } })
