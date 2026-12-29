@@ -42,7 +42,7 @@ const routes = [
   ['GET', '/api/receipts', C, c.listReceipts], ['POST', '/api/receipts', C, c.createReceipt],
   ['POST', '/api/payments', C, startPayment], ['POST', '/api/payments/:id/check', C, checkPayment], ['POST', '/api/payments/:id/demo', C, demoPay],
 
-  ['POST', '/api/masters', ANY, m.joinMaster], ['GET', '/api/admin/masters', A, m.adminMasters], ['POST', '/api/admin/masters', A, m.addMaster], ['POST', '/api/admin/masters/:id', A, m.reviewMaster], ['POST', '/api/admin/masters/:id/remove', A, m.removeMaster],
+  ['POST', '/api/masters', ANY, m.joinMaster], ['POST', '/api/master/answer', C, m.answerOffer], ['GET', '/api/admin/masters', A, m.adminMasters], ['POST', '/api/admin/masters', A, m.addMaster], ['POST', '/api/admin/masters/:id', A, m.reviewMaster], ['POST', '/api/admin/masters/:id/remove', A, m.removeMaster],
   ['POST', '/api/events', ANY, track], ['GET', '/api/admin/research', A, research],
   ['POST', '/api/survey', ['engineer', 'admin'], g.addSurvey], ['POST', '/api/admin/survey', A, g.importSurvey], ['GET', '/api/admin/registry', A, g.registry], ['GET', '/api/admin/registry-csv', A, g.exportCsv],
   ['GET', '/api/engineer/jobs', G, s.engineerJobs], ['POST', '/api/engineer/emergencies/:id', G, s.engineerEmergency], ['POST', '/api/engineer/consults/:id', G, s.engineerConsult],

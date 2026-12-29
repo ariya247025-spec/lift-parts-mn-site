@@ -277,6 +277,10 @@ test('мастер хайх: нээлттэй бүртгэл, залгах жа�
   assert.ok(r.likely.some(x => x.phone === '99886611' && x.orgs === 6)); assert.ok(!r.likely.some(x => x.phone === '99886622'))
   await admin.ok('POST', '/admin/masters', { name: 'Б', phone: '99886611' }); assert.equal((await admin('POST', '/admin/masters', { name: 'Б', phone: '99886611' })).status, 409)
   await admin.ok('POST', '/admin/masters/' + m.id, { status: 'interested', note: 'Маргааш уулзана' }); assert.equal((await cust('POST', `/admin/masters/${m.id}/remove`, {})).status, 403)
+  // Санал: зөвхөн тухайн хүнд харагдана, зөвшөөрөхөд туршилт эхэлнэ.
+  const F = client(); await F.login('99886622'); await admin.ok('POST', '/admin/masters', { name: 'Ф', phone: '99886622', offer: '1' })
+  assert.equal((await F.ok('GET', '/me')).stats.master.offer, true); assert.equal((await cust.ok('GET', '/me')).stats.master, null); assert.equal((await cust('POST', '/master/answer', { answer: 'yes' })).status, 409)
+  await F.ok('POST', '/master/answer', { answer: 'yes' }); assert.equal((await F('POST', '/master/answer', { answer: 'no' })).status, 409); assert.equal((await admin.ok('GET', '/admin/masters')).items.find(x => x.phone === '99886622').status, 'trial')
   // Туршилт: зөвхөн эхэлснээс хойшхи борлуулалт тоологдоно, зөвхөн админд харагдана.
   const tm = r.items.find(x => x.phone === '99771133'), T = client(); await T.login('99771133')
   const buy = async () => { const o = await T.ok('POST', '/orders', { address: 'x', items: [{ id: 'demo-4', qty: 1 }] }), p = await T.ok('POST', '/payments', { kind: 'order', ref_id: o.id }); await T.ok('POST', `/payments/${p.id}/demo`, {}) }

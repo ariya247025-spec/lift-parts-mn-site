@@ -2,7 +2,7 @@
 CREATE TABLE masters (
   id TEXT PRIMARY KEY, phone TEXT NOT NULL UNIQUE, name TEXT NOT NULL, mode TEXT, years INTEGER, brands TEXT, area TEXT, referred_by TEXT,
   source TEXT NOT NULL, -- trial_at: туршилт эхэлсэн үе, борлуулалтыг үүнээс хойш тоолно
-  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','called','interested','trial','joined','no')), note TEXT, trial_at INTEGER, created_at INTEGER NOT NULL
+  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','called','interested','offered','trial','joined','no')), note TEXT, trial_at INTEGER, created_at INTEGER NOT NULL
 );
 --> statement-breakpoint
 INSERT INTO settings (key, value) VALUES ('master_target', '2000000') ON CONFLICT(key) DO NOTHING;

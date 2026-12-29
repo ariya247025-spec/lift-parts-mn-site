@@ -17,8 +17,15 @@ export async function joinMaster({ env, req, body }) {
   await (await insert(env, body, SOURCES.includes(body.source) && body.source !== 'admin' ? body.source : 'site')).run()
   return { ok: true }
 }
+// Санал зөвхөн тухайн хүний өөрийн дэлгэцэд гарна; зөвшөөрснөөр туршилт эхэлнэ.
+export async function answerOffer({ env, user, body }) {
+  const { answer } = validate(body, { answer: { required: true, oneOf: ['yes', 'no'] } })
+  await mustChange(env.DB.prepare("UPDATE masters SET status=?1,trial_at=CASE WHEN ?1='trial' THEN COALESCE(trial_at,?2) ELSE trial_at END WHERE phone=?3 AND status='offered'").bind(answer === 'yes' ? 'trial' : 'no', now(), user.phone))
+  return { ok: true }
+}
 export async function addMaster({ env, user, body }) {
   await mustChange(await insert(env, body, 'admin'), 'Энэ утас жагсаалтад байна.')
+  if (body.offer === '1') await env.DB.prepare("UPDATE masters SET status='offered' WHERE phone=? AND status='new'").bind(normPhone(body.phone)).run()
   await audit(env, user, 'master_add', null).run()
   return { ok: true }
 }
@@ -27,10 +34,10 @@ const PAID = `SELECT user_id,total,created_at at FROM orders WHERE status IN ('p
 export const REACHED = `(SELECT COUNT(*) FROM masters m WHERE m.status NOT IN ('joined','no') AND (SELECT COALESCE(SUM(p.total),0) FROM (${PAID}) p JOIN users u ON u.id=p.user_id WHERE u.phone=m.phone)>=(SELECT CAST(value AS INTEGER) FROM settings WHERE key='master_target'))`
 // Мастерын эрх. Админ сонгосон (туршилт/нэгдсэн) хүнд л. Утас OTP-оор баталгаажсан хэрэглэгчээр шалгана.
 export async function masterOf(env, phone) {
-  const m = await env.DB.prepare(`SELECT status,(SELECT COALESCE(SUM(p.total),0) FROM (${PAID}) p JOIN users u ON u.id=p.user_id WHERE u.phone=m.phone) total FROM masters m WHERE phone=? AND status IN ('trial','joined')`).bind(phone).first()
+  const m = await env.DB.prepare(`SELECT status,(SELECT COALESCE(SUM(p.total),0) FROM (${PAID}) p JOIN users u ON u.id=p.user_id WHERE u.phone=m.phone) total FROM masters m WHERE phone=? AND status IN ('offered','trial','joined')`).bind(phone).first()
   if (!m) return null
-  const s = await settings(env), target = Number(s.master_target), active = m.status === 'joined' || m.total >= target
-  return { active, total: m.total, target, percent: Number(s.master_percent) }
+  const s = await settings(env), target = Number(s.master_target), active = m.status === 'joined' || (m.status === 'trial' && m.total >= target)
+  return { offer: m.status === 'offered', active, total: m.total, target, percent: Number(s.master_percent) }
 }
 export const percentOf = async (env, phone) => { const m = await masterOf(env, phone); return m?.active ? m.percent : 0 }
 export const cut = (price, percent) => price && percent ? Math.max(1, Math.round(price * (100 - percent) / 100)) : price
@@ -50,7 +57,7 @@ export async function adminMasters({ env }) {
   return { items, bySource, likely, target: Number((await settings(env)).master_target), percent: Number((await settings(env)).master_percent) }
 }
 export async function reviewMaster({ env, user, params, body }) {
-  const v = validate(body, { status: { required: true, oneOf: ['new', 'called', 'interested', 'trial', 'joined', 'no'] }, note: { max: 500 } })
+  const v = validate(body, { status: { required: true, oneOf: ['new', 'called', 'interested', 'offered', 'trial', 'joined', 'no'] }, note: { max: 500 } })
   await mustChange(env.DB.prepare('UPDATE masters SET status=?1,note=?2,trial_at=CASE WHEN ?1=\'trial\' THEN COALESCE(trial_at,?4) ELSE trial_at END WHERE id=?3').bind(v.status, v.note, params[0], now()))
   await audit(env, user, 'master_' + v.status, params[0]).run()
   return { ok: true }

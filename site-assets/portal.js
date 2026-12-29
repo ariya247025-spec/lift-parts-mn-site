@@ -49,17 +49,20 @@ const trapped = site => {
   return `<section class="sos" id="sos"><h2>🆘 Лифтэнд хүн гацсан уу?</h2><p>${lead}</p>${tel.map(([n, name], i) => `<a class="sosbtn ${i ? 'alt' : ''}" href="tel:${n}">📞 ${name}</a>`).join('')}${state.user && !site && !s.rescue ? '<p><button class="secondary small" data-page="team">+ Хүн гацвал залгах хүнээ нэмэх</button></p>' : ''}<p>${site ? '' : '<b>Хаалгыг хүчээр бүү онгойлгоорой.</b> '}Гацсан хүнтэй ярьж тайвшруулна уу. Утаа, гал, бие муудсан хүн байвал эхлээд 101, 103 руу залгана уу.</p></section>`
 }
 
-const masterCard = () => { const m = state.stats?.master; return !m ? '' : box('🛠️ Мастер', m.active ? `<p>Танд <b>мастерын үнэ</b> нээлттэй: бүх сэлбэг <b>${m.percent}%</b> хямд.</p><button class="small" data-page="catalog">Сэлбэг үзэх</button>`
+const masterCard = () => { const m = state.stats?.master; return !m ? '' : m.offer ? box('🤝 Танд зориулсан санал', `<p>Бид тантай хамтран ажиллахыг хүсэж байна. Нийт <b>${money(m.target)}</b>-ийн худалдан авалтаас хойш бүх сэлбэг танд <b>${m.percent}%</b> хямд болно.</p><p class="subtle">Энэ саналыг зөвхөн та харж байна.</p><button data-act="masterAnswer" data-answer="yes">Зөвшөөрөх</button> <button class="secondary" data-act="masterAnswer" data-answer="no">Сонирхохгүй</button>`)
+  : box('🛠️ Мастер', m.active ? `<p>Танд <b>мастерын үнэ</b> нээлттэй: бүх сэлбэг <b>${m.percent}%</b> хямд.</p><button class="small" data-page="catalog">Сэлбэг үзэх</button>`
   : `<p>Нийт <b>${money(m.target)}</b>-ийн худалдан авалт хийхэд бүх сэлбэг <b>${m.percent}%</b> хямдарна.</p><div class="progress"><i style="width:${Math.min(100, m.total / m.target * 100)}%"></i></div><p class="subtle">${money(Math.max(0, m.target - m.total))} дутуу</p>`) }
 const pages = {
   ...teamPages(state, site => trapped(site)),
   async home() {
-    if (worker()) return pages.work()
-    const u = state.user, s = state.stats, items = (await api('/products')).slice(0, 3)
+    const u = state.user, s = state.stats, [products, jobs] = await Promise.all([api('/products'), s?.works ? api('/work') : []]), items = products.slice(0, 3)
+    // Багийн гишүүн ч ижил нүүр харна; байрных нь утас, ажил дээр нь нэмэгдэнэ.
+    const site = worker() && jobs.length === 1 ? jobs[0] : undefined
+    const work = jobs.length ? box('🔧 Миний хариуцдаг байр', `<div class="links">${jobs.map(j => `<button data-page="work"><span>${E(j.org)}<br><span class="subtle">Эвдрэл бүртгэх, сэлбэг хүсэх${j.breakdowns.some(b => b.status === 'open') ? ' · нээлттэй дуудлагатай' : ''}</span></span></button>`).join('')}</div>`) : ''
     const head = u ? `<div class="cards"><div class="metric"><span>Бүртгэлтэй лифт</span><strong>${s.lifts} / 10</strong></div><div class="metric"><span>Бонусын үлдэгдэл</span><strong>${money(s.bonus)}</strong></div><div class="metric"><span>Идэвхтэй хүсэлт</span><strong>${s.active}</strong></div></div>${!s.approved ? `<section class="box"><div class="row"><div><h2>🎁 ${money(state.cfg.lift_bonus)} бонус авах</h2><p>Лифтээ бүрэн бүртгүүлж, админ баталгаажуулахад нэг удаа олгоно.</p></div><button data-page="profile">${s.lifts ? 'Бүртгэлээ гүйцээх' : 'Лифт бүртгүүлэх'}</button></div></section>` : ''}` : ''
-    return trapped() + masterCard() + head
+    return trapped(site) + work + masterCard() + (worker() ? '' : head)
       + (items.length ? box(items[0].why ? 'Танд санал болгох сэлбэг' : 'Сэлбэг', `<div class="catalog">${items.map(productCard).join('')}</div>${cartBar()}`, '<button class="secondary small" data-page="catalog">Бүгдийг үзэх</button>') : '')
-      + `<section class="box"><div class="links"><button data-page="diagnosis">🔎 Алдааны код шалгах</button><button data-page="consult">💬 Инженерээс асуух</button><button data-page="master">🛠️ Лифт засдаг уу? Хамтран ажиллая</button></div></section>` + (u ? '' : box('Хэрхэн захиалах вэ', ['Сэлбэгээ сонгоно эсвэл зургийг нь илгээнэ', 'Утасны дугаараараа нэвтэрнэ', 'Төлөөд, хүргэлтээ “Захиалга” хэсгээс хянана'].map((t, i) => `<div class="step"><b>${i + 1}</b><div><strong>${t}</strong></div></div>`).join('')))
+      + `<section class="box"><div class="links"><button data-page="diagnosis">🔎 Алдааны код шалгах</button><button data-page="consult">💬 Инженерээс асуух</button></div></section>` + (u ? '' : box('Хэрхэн захиалах вэ', ['Сэлбэгээ сонгоно эсвэл зургийг нь илгээнэ', 'Утасны дугаараараа нэвтэрнэ', 'Төлөөд, хүргэлтээ “Захиалга” хэсгээс хянана'].map((t, i) => `<div class="step"><b>${i + 1}</b><div><strong>${t}</strong></div></div>`).join('')))
   },
   login() {
     const s = state.cfg, off = !s.sms && !s.demo
@@ -72,7 +75,7 @@ const pages = {
     return (u ? box(E(u.name || 'Миний хэсэг'), `<p>${E(phoneFmt(u.phone))} · Бонус: <b>${money(state.stats.bonus)}</b></p>`) : box('Нэвтрээгүй байна', '<p>Захиалга, лифтээ харахын тулд утасны дугаараараа нэвтэрнэ үү.</p><button data-page="login">Нэвтрэх</button>'))
       + masterCard() + (linked.length ? box('Холбогдсон СӨХ, ХХК', list(linked, o => `<div class="listitem split"><span><b>${E(orgName(o))}</b><br><span class="subtle">Регистр ${E(o.regno)}</span></span><span>${o.purchases} худалдан авалт<br><b>${money(o.amount)}</b></span></div>`) + (linked.length > fixer_over ? pill(['Хувиараа засвар хийдэг', 'ok']) : '') + `<p class="subtle">ℹ️ ${LINK}</p>`) : '')
       + box('Миний', `<div class="links">${state.stats?.works ? link('work', '🔧 Миний хариуцдаг байр') : ''}${link('profile', '🛗 Мэдээлэл ба лифтүүд')}${link('team', '👥 Манай баг, QR')}${link('reserve', '📷 Үнийн хүсэлтүүд')}${link('emergency', '🚨 Засварын дуудлага')}${link('rewards', '🎁 Урамшуулал')}</div>`)
-      + box('Үйлчилгээ', `<div class="links">${link('diagnosis', '🔎 Алдааны код шалгах')}${link('consult', '💬 Инженерээс асуух')}${link('contract', '📄 Гэрээ')}${link('receipt', '🧾 Төлбөрийн баримт')}${link('master', '🛠️ Лифт засдаг уу?')}</div>`) + (u ? '<button class="secondary" data-act="logout">Гарах</button>' : '')
+      + box('Үйлчилгээ', `<div class="links">${link('diagnosis', '🔎 Алдааны код шалгах')}${link('consult', '💬 Инженерээс асуух')}${link('contract', '📄 Гэрээ')}${link('receipt', '🧾 Төлбөрийн баримт')}</div>`) + (u ? '<button class="secondary" data-act="logout">Гарах</button>' : '')
   },
   async profile() {
     const u = state.user, lifts = await api('/lifts'), editing = state.arg === 'new' ? {} : lifts.find(l => l.id === state.arg)
@@ -99,6 +102,7 @@ const pages = {
       + `<div class="split" style="margin:16px 0"><strong>Нийт</strong><span class="price">${money(cartTotal())}</span></div>`
       + (state.user ? form('order', field('Хүргэлтийн хаяг', 'address', { value: past[0]?.address || lifts[0]?.address, ph: 'Дүүрэг, хороо, байр, орц', attrs: 'autocomplete="street-address"', req: true }) + pickOrg(orgs.known) + (lifts.length ? pickLift(lifts) : '') + (off ? field('Бонус', 'use_bonus', { options: [['1', `${money(off)} ашиглаж, ${money(cartTotal() - off)} төлөх`], ['0', 'Энэ удаа ашиглахгүй']] }) : ''), 'Захиалаад QPay-ээр төлөх') : '<button data-act="loginThen" data-next="cart">Нэвтэрч захиалах</button>'))
   },
+  welcome: () => box('Тавтай морил 👋', `<p>${E(phoneFmt(state.user.phone))} баталгаажлаа. Нэрээ бичээд эхлээрэй.</p>` + form('welcome', field('Таны нэр', 'name', { value: state.user.name, attrs: 'autocomplete="name"', req: true }) + `<details><summary>СӨХ, ХХК-ийн нэр дээр баримт авах бол</summary>${field('СӨХ, ХХК-ийн РД (7 орон)', 'regno', { attrs: 'inputmode="numeric" maxlength="7"' })}${field('СӨХ, ХХК-ийн нэр', 'org')}</details>`, 'Баталгаажуулах')),
   async rewards() {
     const r = await api('/rewards'), left = Math.max(0, r.threshold - r.spent), why = x => x.startsWith('order:') ? 'Худалдан авалтын урамшуулал' : x.startsWith('spend:') ? 'Сэлбэгийн үнээс хассан' : x.startsWith('refund:') ? 'Цуцалсан захиалгын буцаалт' : 'Лифт бүртгэлийн бонус'
     return box('Миний урамшуулал', `<div class="cards"><div class="metric"><span>Бонусын үлдэгдэл</span><strong>${money(r.balance)}</strong></div><div class="metric"><span>Нийт худалдан авалт</span><strong>${money(r.spent)}</strong></div></div>${r.enabled ? `<p>Нийт худалдан авалт <b>${money(r.threshold)}</b>-д хүрсэн захиалгаас эхлэн хүргэгдсэн захиалга бүрийн <b>${r.percent}%</b> бонус болно.</p>${left ? `<div class="progress"><i style="width:${Math.min(100, r.spent / r.threshold * 100)}%"></i></div><p class="subtle">Урамшуулал эхлэхэд ${money(left)} дутуу</p>` : pill(['Урамшуулал идэвхтэй', 'ok'])}` : ''}${note(`🎁 Бонусаа дараагийн сэлбэгийн үнээс хасуулна. Нэг худалдан авалтын <b>${r.max_use}%</b> хүртэл.`)}`)
@@ -211,6 +215,7 @@ async function pay(kind, ref) {
 const afterCreate = async (kind, id, page) => { go(page); try { await pay(kind, id) } catch (e) { toast(e.message) } }
 
 const forms = {
+  async welcome(v, key) { await api('/profile', 'PUT', { ...v, ctype: v.regno || v.org ? 'organization' : 'individual' }, key); await loadMe(); const next = state.next; state.next = null; go(next || 'home'); return false },
   async otp(v, _k, _i, f) {
     const r = await api('/otp', 'POST', v)
     state.phone = v.phone
@@ -222,6 +227,8 @@ const forms = {
   async login(v) {
     await api('/login', 'POST', { phone: $('[data-form=otp]').elements.phone.value, code: v.code })
     await loadMe(); const next = state.next; state.next = null
+    // Анх орсон хүн мэдээллээ нэг удаа баталгаажуулна; яаралтай үед саатуулахгүй.
+    if (state.user.role === 'customer' && !state.user.name && !/^(emergency|work)/.test(next || '')) { state.next = next; go('welcome'); return false }
     go(state.user.role === 'customer' ? next || 'home' : Object.keys(staffPages[state.user.role])[0])
     return false
   },
@@ -285,7 +292,7 @@ const acts = {
 function drawNav() {
   const u = state.user, item = ([id, ic, t]) => `<button class="nav ${state.page === id ? 'on' : ''}" ${state.page === id ? 'aria-current="page"' : ''} data-page="${id}">${ic} ${t}</button>`
   if (u && u.role !== 'customer') $('#nav').innerHTML = `<div class="group">${u.role === 'admin' ? 'Админ удирдлага' : 'Инженерийн ажил'}</div>` + staffMenu[u.role].map(item).join('') + '<button class="nav" data-act="logout">🚪 Гарах</button>'
-  else $('#nav').innerHTML = '<div class="group">Үндсэн цэс</div>' + (u && state.stats.works && !worker() ? item(['work', '🔧', 'Миний хариуцдаг байр']) : '') + menu.map(item).join('') + (cart.length ? `<button class="nav ${state.page === 'cart' ? 'on' : ''}" data-page="cart">🛒 Сагс <span class="badge">${cartCount()}</span></button>` : '')
+  else $('#nav').innerHTML = '<div class="group">Үндсэн цэс</div>' + (u && state.stats.works ? item(['work', '🔧', 'Миний хариуцдаг байр']) : '') + menu.map(item).join('') + (cart.length ? `<button class="nav ${state.page === 'cart' ? 'on' : ''}" data-page="cart">🛒 Сагс <span class="badge">${cartCount()}</span></button>` : '')
   document.body.classList.toggle('cust', !u || u.role === 'customer')
   $('#tabs').innerHTML = tabs.map(([id, ic, n]) => `<button data-page="${id}" class="${tabOf(state.page) === id ? 'on' : ''}" ${tabOf(state.page) === id ? 'aria-current="page"' : ''}><i>${ic}</i>${n}${id === 'catalog' && cart.length ? `<span class="badge">${cartCount()}</span>` : ''}</button>`).join('')
   const ph = telOf(); $('#call').classList.toggle('hide', !ph || !!(u && u.role !== 'customer')); if (ph) $('#call').href = 'tel:' + ph
@@ -298,7 +305,7 @@ async function render(scroll) {
   if (!Object.hasOwn(table, state.page)) { if (staff) return go(Object.keys(table)[0]); state.page = 'home' }
   if (!u && !open.includes(state.page) && state.page !== 'cart') { state.next = state.page + (state.arg ? '/' + state.arg : ''); state.page = 'login' }
   if (u && state.page === 'login') state.page = 'home'
-  drawNav(); $('#hero').classList.toggle('hide', state.page !== 'home' || worker())
+  drawNav(); $('#hero').classList.toggle('hide', state.page !== 'home')
   if (scroll) { closePay(); $('#view').innerHTML = '<section class="box">Ачаалж байна…</section>'; scrollTo(0, 0); $('#nav .on')?.scrollIntoView({ block: 'nearest', inline: 'center' }) }
   let html
   try { html = await table[state.page](state.arg) } catch (e) {
@@ -321,7 +328,7 @@ setInterval(async () => {
 }, 10000)
 
 $('#loginEntry').onclick = () => go(!state.user ? 'login' : state.user.role === 'customer' ? 'me' : Object.keys(staffPages[state.user.role])[0])
-bind({ ...forms, ...teamForms(state), ...masterForms(state, go) }, Object.assign(acts, teamActs(refresh), masterActs(refresh)), go, async out => { if (out !== false) await refresh() })
+bind({ ...forms, ...teamForms(state), ...masterForms(state, go) }, Object.assign(acts, teamActs(refresh), masterActs(refresh, loadMe)), go, async out => { if (out !== false) await refresh() })
 addEventListener('hashchange', route)
 // 6 орон бөглөгдмөгц өөрөө нэвтэрнэ.
 document.addEventListener('input', e => { if (e.target.name === 'code' && e.target.closest('[data-form=login]')) { e.target.value = e.target.value.replace(/\D/g, ''); if (e.target.value.length === 6) e.target.form.requestSubmit() } })
