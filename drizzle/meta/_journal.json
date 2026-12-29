@@ -64,6 +64,13 @@
       "when": 1798512500000,
       "tag": "0008_masters",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798513500000,
+      "tag": "0009_bank_transfer",
+      "breakpoints": true
     }
   ]
 }

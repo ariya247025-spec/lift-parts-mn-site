@@ -1,5 +1,6 @@
 import { $, api, bind, extras, pickBrand, pickPlace, pickType, box, bubbles, CONSULT, CONTRACT, CTYPE, date, E, EMERGENCY, field, fileLink, form, LIFT, list, locate, modal, money, note, ORDER, photos, pill, RECEIPT, sendFile, short, STOCK, toast, upload, visual } from './portal-ui.js'
 import { fitPill, teamActs, teamForms, teamPages } from './portal-team.js'
+import { bankActs, bankModal, billWait, invoicePage } from './portal-bank.js'
 import { masterActs, masterForms, masterPage } from './portal-masters.js'
 import { staffForms, staffMenu, staffPages } from './portal-staff.js'
 
@@ -100,8 +101,9 @@ const pages = {
     return box('Сагс', list(cart, i => `<div class="listitem row"><div><strong>${E(i.name)}</strong><div class="subtle">${money(i.price)}</div></div><div class="row"><input class="qty" type="number" min="1" max="999" value="${i.qty}" data-change="qty" data-id="${E(i.id)}" aria-label="${E(i.name)} тоо ширхэг"><button class="secondary small" data-act="drop" data-id="${E(i.id)}">Хасах</button></div></div>`, '')
       + (state.stats?.master?.active ? note('🛠️ Мастерын үнээр бодогдсон. Баримт дээр таны төлсөн үнэ бичигдэнэ. СӨХ-д хөлсөө нэмээд зарах бол баримтыг өөрийн нэр дээр аваарай.') : '')
       + `<div class="split" style="margin:16px 0"><strong>Нийт</strong><span class="price">${money(cartTotal())}</span></div>`
-      + (state.user ? form('order', field('Хүргэлтийн хаяг', 'address', { value: past[0]?.address || lifts[0]?.address, ph: 'Дүүрэг, хороо, байр, орц', attrs: 'autocomplete="street-address"', req: true }) + pickOrg(orgs.known) + (lifts.length ? pickLift(lifts) : '') + (off ? field('Бонус', 'use_bonus', { options: [['1', `${money(off)} ашиглаж, ${money(cartTotal() - off)} төлөх`], ['0', 'Энэ удаа ашиглахгүй']] }) : ''), 'Захиалаад QPay-ээр төлөх') : '<button data-act="loginThen" data-next="cart">Нэвтэрч захиалах</button>'))
+      + (state.user ? form('order', field('Хүргэлтийн хаяг', 'address', { value: past[0]?.address || lifts[0]?.address, ph: 'Дүүрэг, хороо, байр, орц', attrs: 'autocomplete="street-address"', req: true }) + pickOrg(orgs.known) + (lifts.length ? pickLift(lifts) : '') + (off ? field('Бонус', 'use_bonus', { options: [['1', `${money(off)} ашиглаж, ${money(cartTotal() - off)} төлөх`], ['0', 'Энэ удаа ашиглахгүй']] }) : ''), 'Захиалаад төлөх') : '<button data-act="loginThen" data-next="cart">Нэвтэрч захиалах</button>'))
   },
+  invoice: invoicePage,
   welcome: () => box('Тавтай морил 👋', `<p>${E(phoneFmt(state.user.phone))} баталгаажлаа. Нэрээ бичээд эхлээрэй.</p>` + form('welcome', field('Таны нэр', 'name', { value: state.user.name, attrs: 'autocomplete="name"', req: true }) + `<details><summary>СӨХ, ХХК-ийн нэр дээр баримт авах бол</summary>${field('СӨХ, ХХК-ийн РД (7 орон)', 'regno', { attrs: 'inputmode="numeric" maxlength="7"' })}${field('СӨХ, ХХК-ийн нэр', 'org')}</details>`, 'Баталгаажуулах')),
   async rewards() {
     const r = await api('/rewards'), left = Math.max(0, r.threshold - r.spent), why = x => x.startsWith('order:') ? 'Худалдан авалтын урамшуулал' : x.startsWith('spend:') ? 'Сэлбэгийн үнээс хассан' : x.startsWith('refund:') ? 'Цуцалсан захиалгын буцаалт' : 'Лифт бүртгэлийн бонус'
@@ -150,7 +152,10 @@ const pages = {
       + box('Миний хүсэлт', list(items, r => `<div class="listitem"><div class="row"><strong>${money(r.amount)} · ${E(r.paid_on)}</strong>${pill(RECEIPT[r.status])}</div><p>РД ${E(r.regno)} · Гүйлгээ ${E(r.txn)}</p>${r.ebarimt_no ? `<p>ДДТД: <b>${E(r.ebarimt_no)}</b></p>` : ''}${r.admin_note ? note(E(r.admin_note)) : ''}</div>`, 'Хүсэлт байхгүй байна.'))
   }
 }
-const payButton = (kind, id, amount, text = 'QPay-ээр төлөх') => `<button data-act="pay" data-kind="${kind}" data-id="${id}">${text} · ${money(amount)}</button>`
+const payButton = (kind, id, amount, text = 'Төлөх') => {
+  const bill = state.bills?.find(b => b.kind === kind && b.ref_id === id)
+  return (bill ? billWait(bill) : '') + (bill?.transfer_at ? '' : `<button data-act="pay" data-kind="${kind}" data-id="${id}">${text} · ${money(amount)}</button> `) + (bill ? `<button class="secondary" data-page="invoice" data-arg="${bill.id}">Нэхэмжлэх</button>` : '')
+}
 // Баримт авах СӨХ. Холбож бүртгэдгийг сонголтын дэргэд ил мэдэгдэнэ.
 const LINK = 'Баримт авсан СӨХ, ХХК-ийг таны бүртгэлтэй холбож хадгална. Олон удаа эсвэл олон газрын нэр дээр авдаг бол танд хамтрах санал тавьж болно.'
 const orgName = o => o.org || `РД ${o.regno}`
@@ -201,18 +206,26 @@ async function importOld({ pass }) {
 // ---- Төлбөр
 let poll = null
 const closePay = () => { clearInterval(poll); poll = null; modal('') }
-async function pay(kind, ref) {
-  const p = await api('/payments', 'POST', { kind, ref_id: ref })
+async function pay(kind, ref, method) {
+  const online = state.cfg.qpay || state.cfg.demo
+  if (!method && online && state.cfg.bank) {
+    const b = (m, icon, name, sub) => `<button data-act="payWith" data-m="${m}" data-kind="${kind}" data-id="${ref}"><span>${icon} ${name}<br><small class="subtle">${sub}</small></span></button>`
+    return modal(`<h2>Яаж төлөх вэ?</h2><div class="links">${b('bank', '🏦', 'Дансаар / нэхэмжлэлээр', 'СӨХ, ХХК-д тохиромжтой')}${b('online', '📱', 'QPay', 'Шууд баталгаажна')}</div><br><button class="secondary" data-act="closePay">Дараа төлөх</button>`)
+  }
+  const p = await api('/payments', 'POST', { kind, ref_id: ref, method: method || (online ? 'online' : 'bank') })
   const done = async () => { closePay(); toast('Төлбөр баталгаажлаа.'); await refresh() }
   const check = async () => { const r = await api(`/payments/${p.id}/check`, 'POST', {}); if (r.status === 'paid') await done(); return r }
   if (p.status === 'paid') return done()
+  if (p.provider === 'bank') { await refresh(); return bankModal(p.id) }
   const safe = (p.links || []).filter(l => /^[a-z][a-z0-9+.-]*:\/\//i.test(l.link) && !/^(javascript|data|vbscript):/i.test(l.link))
   modal(`<h2>${money(p.amount)}</h2>${p.provider === 'demo' ? note('<b>ДЕМО ТӨЛБӨР.</b> Бодит мөнгө шилжихгүй, QPay холбогдоогүй.') + '<button data-act="demoPaid">Төлсөн гэж турших</button>' : `<p>QPay-ээр эсвэл банкны аппаараа төлнө үү.</p>${p.qr_image ? `<img style="width:100%;max-width:260px;display:block;margin:auto" alt="QPay QR код" src="data:image/png;base64,${E(p.qr_image)}">` : ''}<div class="thumbs">${safe.map(l => `<a class="linkbtn" href="${E(l.link)}">${E(l.name)}</a>`).join('')}</div><button style="margin-top:12px" data-act="checkPaid">Төлбөр шалгах</button>`} <button class="secondary" data-act="closePay">Дараа төлөх</button>`)
   acts.demoPaid = async () => { await api(`/payments/${p.id}/demo`, 'POST', {}); await done() }
   acts.checkPaid = async () => { if ((await check()).status !== 'paid') toast('Төлбөр хараахан ороогүй байна.') }
   if (p.provider === 'qpay') { clearInterval(poll); poll = setInterval(() => check().catch(() => {}), 5000) }
 }
-const afterCreate = async (kind, id, page) => { go(page); try { await pay(kind, id) } catch (e) { toast(e.message) } }
+// Хуудас солигдох үед цонх хаагддаг тул шилжсэнийх нь дараа төлбөрөө нээнэ.
+const settled = () => new Promise(ok => { const done = () => { clearTimeout(t); setTimeout(ok) }, t = setTimeout(done, 300); addEventListener('hashchange', done, { once: true }) })
+const afterCreate = async (kind, id, page) => { const moved = settled(); go(page); await moved; try { await pay(kind, id) } catch (e) { toast(e.message) } }
 
 const forms = {
   async welcome(v, key) { await api('/profile', 'PUT', { ...v, ctype: v.regno || v.org ? 'organization' : 'individual' }, key); await loadMe(); const next = state.next; state.next = null; go(next || 'home'); return false },
@@ -280,7 +293,7 @@ const acts = {
   drop(b) { cart = cart.filter(i => i.id !== b.dataset.id); saveCart(); render() },
   qty(i) { const x = cart.find(c => c.id === i.dataset.id); x.qty = Math.min(999, Math.max(1, Math.trunc(Number(i.value)) || 1)); saveCart(); render() },
   loginThen(b) { state.next = b.dataset.next; go('login') },
-  pay: b => pay(b.dataset.kind, b.dataset.id), closePay,
+  pay: b => pay(b.dataset.kind, b.dataset.id), payWith: b => pay(b.dataset.kind, b.dataset.id, b.dataset.m), closePay,
   async submitLift(b) { await api(`/lifts/${b.dataset.id}/submit`, 'POST', {}); toast('Админд илгээгдлээ.'); await refresh() },
   async locate(b) { const c = await locate(), f = b.closest('form'); f.elements.lat.value = c.latitude.toFixed(6); f.elements.lng.value = c.longitude.toFixed(6); toast('Байршил авлаа.') },
   async escalate(b) { if (!state.user) { state.next = 'diagnosis'; toast('Эхлээд нэвтэрнэ үү.'); return go('login') } await api('/messages', 'POST', { text: b.dataset.text }); toast('Асуулт шилжлээ.'); go('consult') },
@@ -308,7 +321,7 @@ async function render(scroll) {
   drawNav(); $('#hero').classList.toggle('hide', state.page !== 'home')
   if (scroll) { closePay(); $('#view').innerHTML = '<section class="box">Ачаалж байна…</section>'; scrollTo(0, 0); $('#nav .on')?.scrollIntoView({ block: 'nearest', inline: 'center' }) }
   let html
-  try { html = await table[state.page](state.arg) } catch (e) {
+  try { if (!staff && u && ['orders', 'reserve', 'emergency', 'consult'].includes(state.page)) state.bills = await api('/payments'); html = await table[state.page](state.arg) } catch (e) {
     if (e.status === 401) { state.user = null; state.next = state.page; state.page = 'login'; drawNav(); html = pages.login() } else html = box('Ачаалж чадсангүй', `<p>${E(e.message)}</p><button data-act="retry">Дахин оролдох</button>`)
   }
   if (mine !== turn) return
@@ -328,7 +341,7 @@ setInterval(async () => {
 }, 10000)
 
 $('#loginEntry').onclick = () => go(!state.user ? 'login' : state.user.role === 'customer' ? 'me' : Object.keys(staffPages[state.user.role])[0])
-bind({ ...forms, ...teamForms(state), ...masterForms(state, go) }, Object.assign(acts, teamActs(refresh), masterActs(refresh, loadMe)), go, async out => { if (out !== false) await refresh() })
+bind({ ...forms, ...teamForms(state), ...masterForms(state, go) }, Object.assign(acts, teamActs(refresh), masterActs(refresh, loadMe), bankActs(refresh, go)), go, async out => { if (out !== false) await refresh() })
 addEventListener('hashchange', route)
 // 6 орон бөглөгдмөгц өөрөө нэвтэрнэ.
 document.addEventListener('input', e => { if (e.target.name === 'code' && e.target.closest('[data-form=login]')) { e.target.value = e.target.value.replace(/\D/g, ''); if (e.target.value.length === 6) e.target.form.requestSubmit() } })

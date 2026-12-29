@@ -4,6 +4,7 @@ import base from '../drizzle/0000_reserve_requests.sql'
 import portal from '../drizzle/0001_customer_portal.sql'
 import registrySql from '../drizzle/0002_registry_rewards.sql'
 import approxSql from '../drizzle/0005_approx_price.sql'
+import bankSql from '../drizzle/0009_bank_transfer.sql'
 import mastersSql from '../drizzle/0008_masters.sql'
 import receiptSql from '../drizzle/0007_receipt_org.sql'
 import stockBonusSql from '../drizzle/0006_stock_bonus.sql'
@@ -12,7 +13,7 @@ import eventsSql from '../drizzle/0003_research_events.sql'
 import seed from '../seed/demo.sql'
 
 const SQL = await window.initSqlJs(), raw = new SQL.Database()
-for (const s of [base, portal, registrySql, eventsSql, teamSql, approxSql, stockBonusSql, receiptSql, mastersSql, seed]) raw.exec(s)
+for (const s of [base, portal, registrySql, eventsSql, teamSql, approxSql, stockBonusSql, receiptSql, mastersSql, bankSql, seed]) raw.exec(s)
 const statement = (sql, args = []) => ({
   bind: (...a) => statement(sql, a),
   exec() {
@@ -100,7 +101,7 @@ await as(K, 'PUT', '/contract', { appoint_file: k, license_file: k, hoa_file: k,
 await as(A, 'POST', '/admin/contracts/' + (await as(K, 'GET', '/me')).user.id, { approve: 'yes' })
 await as(C, 'POST', '/messages', { text: 'Хаалганы ролик хэр удаан хүргэгдэх вэ?' })
 await as(C, 'POST', '/consults', { type: 'handover', description: 'Шинэ лифт хүлээж авахад юу шалгах вэ?' })
-await as(A, 'PUT', '/admin/settings', { ...await as(A, 'GET', '/admin/settings'), reward_enabled: '1', contact_phone: __PHONE__ })
+await as(A, 'PUT', '/admin/settings', { ...await as(A, 'GET', '/admin/settings'), reward_enabled: '1', bank_name: 'Жишээ банк', bank_account: '0000000000', bank_holder: 'Жишээ эзэмшигч', seller_name: 'LIFT PARTS MN (жишээ)', seller_regno: '0000000', contact_phone: __PHONE__ })
 const sample = [['Баянгол', 'Hyundai', 2012], ['Баянгол', 'Sigma', 2008], ['Сүхбаатар дүүрэг', 'Otis', 2016], ['Хан-Уул', 'Hyundai', 2021], ['Хан-Уул', 'Mitsubishi', 2019], ['Баянзүрх', 'Fuji', 2010], ['Дархан-Уул', 'Hyundai', 2014]]
 await as(A, 'POST', '/admin/survey', { rows: sample.map(([district, brand, made_year], i) => ({ district, brand, made_year, address: `Жишээ байр ${i + 1}`, label: 'L1', lift_type: i % 4 ? 'passenger' : 'freight', source: 'Жишээ өгөгдөл' })) })
 for (const [n, type, value] of [[9, 'page', 'home'], [6, 'page', 'catalog'], [4, 'add', 'хаалганы ролик'], [3, 'page', 'cart'], [3, 'search', 'ролик'], [2, 'search_empty', 'гинж'], [1, 'search_empty', 'тосолгоо'], [2, 'diagnosis_empty', 'monarch e99']]) for (let i = 0; i < n; i++) await as('', 'POST', '/events', { sid: `00000000-0000-4000-8000-00000000000${i}`, type, value })

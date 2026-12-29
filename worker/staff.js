@@ -12,7 +12,8 @@ export async function overview({ env }) {
     (SELECT COUNT(*) FROM messages m WHERE from_staff=0 AND id=(SELECT MAX(id) FROM messages WHERE user_id=m.user_id)) chats,
     (SELECT COUNT(*) FROM contracts WHERE status='signed_uploaded') contracts,
     (SELECT COUNT(*) FROM receipts WHERE status IN ('submitted','matched'))+(SELECT COUNT(*) FROM ebarimts WHERE status NOT IN ('issued','demo')) receipts,
-    (SELECT COUNT(*) FROM masters WHERE status='new') masters, ${REACHED} masters_reached, ${TO_STUDY} masters_found`).first()
+    (SELECT COUNT(*) FROM masters WHERE status='new') masters, ${REACHED} masters_reached, ${TO_STUDY} masters_found,
+    (SELECT COUNT(*) FROM payments WHERE provider='bank' AND status='pending' AND transfer_at IS NOT NULL) bank`).first()
 }
 export const adminLifts = ({ env }) => all(env.DB.prepare(`SELECT l.*,${cust} FROM lifts l JOIN users u ON u.id=l.user_id WHERE l.status IN ('pending','approved') ORDER BY l.status='approved', l.created_at DESC LIMIT 200`))
 export async function reviewLift({ env, user, params, body }) {
@@ -201,6 +202,7 @@ export async function saveSettings({ env, user, body }) {
   const v = validate(body, {
     emergency_deposit: { required: true, type: 'int', min: 180000, max: 1e8 }, consult_rate: { required: true, type: 'int', min: 1, max: 1e8 }, lift_bonus: { required: true, type: 'int', min: 1, max: 1e8 },
     reward_enabled: { required: true, oneOf: ['0', '1'] }, reward_percent: { required: true, type: 'int', min: 1, max: 50 }, reward_threshold: { required: true, type: 'int', min: 0, max: 1e10 }, reward_max_use: { required: true, type: 'int', min: 1, max: 90 }, registry_target: { required: true, type: 'int', min: 1, max: 1e6 }, master_percent: { required: true, type: 'int', min: 1, max: 50 }, master_target: { required: true, type: 'int', min: 1, max: 1e10 }, fixer_orgs: { required: true, type: 'int', min: 1, max: 1000 },
+    bank_name: { max: 80 }, bank_account: { max: 40, pattern: /^[A-Za-z0-9 -]{5,40}$/, message: 'Дансны дугаар буруу байна.' }, bank_holder: { max: 120 }, seller_name: { max: 160 }, seller_regno: { max: 20, pattern: /^\d{7}$/, message: 'РД 7 оронтой тоо байна.' },
     contact_phone: { max: 20, pattern: /^[+\d\s-]{6,20}$/, message: 'Утасны дугаар буруу байна.' },
     consult_min_level: { required: true, oneOf: LEVELS }, consult_notice: { required: true, max: 1000 }, contract_required_fields: { required: true, max: 200, pattern: /^(name|phone|email|org|regno)(,\s*(name|phone|email|org|regno))*$/, message: 'name,phone,email,org,regno-оос таслалаар.' }, contract_template: { required: true, max: 50000 }
   })

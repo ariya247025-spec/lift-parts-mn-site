@@ -119,7 +119,7 @@ CREATE TABLE payments (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
   kind TEXT NOT NULL CHECK (kind IN ('order','stock','emergency','emergency_final','consult')), ref_id TEXT NOT NULL,
   amount INTEGER NOT NULL CHECK (amount > 0), status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','paid')),
-  provider TEXT NOT NULL CHECK (provider IN ('demo','qpay')), invoice_id TEXT, invoice_json TEXT, claimed_at INTEGER,
+  provider TEXT NOT NULL CHECK (provider IN ('demo','qpay','bank')), invoice_id TEXT, invoice_json TEXT, claimed_at INTEGER,
   created_at INTEGER NOT NULL, paid_at INTEGER,
   UNIQUE (kind, ref_id)
 );

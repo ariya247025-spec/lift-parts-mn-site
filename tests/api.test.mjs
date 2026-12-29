@@ -304,6 +304,25 @@ test('мастер хайх: нээлттэй бүртгэл, залгах жа�
   assert.equal((await T('GET', '/admin/masters')).status, 403)
   await admin.ok('POST', `/admin/masters/${m.id}/remove`, {}); r = await admin.ok('GET', '/admin/masters'); assert.ok(!r.items.some(x => x.id === m.id)); assert.ok(!r.likely.some(x => x.phone === '99886611'))
 })
+test('дансаар, нэхэмжлэлээр төлөх', async () => {
+  const c = client(), x = client(); await c.login('99665511'); await x.login('99665522')
+  const order = async () => (await c.ok('POST', '/orders', { address: 'x', items: [{ id: 'demo-4', qty: 1 }], receipt_regno: '7005566', receipt_org: 'Данс СӨХ' })).id, bank = id => c('POST', '/payments', { kind: 'order', ref_id: id, method: 'bank' }), one = await order()
+  assert.equal((await bank(one)).status, 409); assert.equal((await c.ok('GET', '/config')).bank, false)
+  const st = await admin.ok('GET', '/admin/settings'); await admin.ok('PUT', '/admin/settings', { ...st, bank_name: 'Банк', bank_account: '1234567890', bank_holder: 'Эзэн' })
+  const p = (await bank(one)).data; assert.equal(p.provider, 'bank'); assert.equal((await bank(one)).data.id, p.id)
+  const inv = await c.ok('GET', '/invoices/' + p.id); assert.deepEqual([inv.amount, inv.seller.account, inv.buyer.regno, inv.items.length], [60000, '1234567890', '7005566', 1]); assert.match(inv.code, /^LP[0-9A-F]{8}$/)
+  assert.equal((await x('GET', '/invoices/' + p.id)).status, 404); assert.equal((await x('POST', `/payments/${p.id}/transferred`, {})).status, 409); assert.equal((await c('POST', `/payments/${p.id}/demo`, {})).status, 404)
+  // Харилцагч "шилжүүлсэн" гэсэн ч админ баталгаажуултал төлөгдөхгүй, цуцлагдахгүй.
+  await c.ok('POST', `/payments/${p.id}/transferred`, {}); const state = async id => (await c.ok('GET', '/orders')).find(o => o.id === id).status
+  assert.equal(await state(one), 'awaiting_payment'); assert.equal((await c('POST', `/orders/${one}/cancel`, {})).status, 409); assert.equal((await c.ok('POST', '/payments', { kind: 'order', ref_id: one })).provider, 'bank')
+  assert.equal((await c('POST', '/admin/bank', { kind: 'order', ref_id: one, action: 'paid' })).status, 403); assert.equal((await admin.ok('GET', '/admin/overview')).bank, 1)
+  const both = await Promise.all([1, 2].map(() => admin('POST', '/admin/bank', { kind: 'order', ref_id: one, action: 'paid' }))); assert.ok(both.some(r => r.status === 200))
+  assert.equal(await state(one), 'preparing'); assert.equal((await c.ok('GET', '/ebarimts')).filter(b => b.ref_id === one && b.status === 'waiting').length, 1); assert.equal((await admin('POST', '/admin/bank', { kind: 'order', ref_id: one, action: 'paid' })).status, 409)
+  // "Ороогүй" бол дахин цуцлах боломжтой; нэхэмжлэхгүй захиалгыг ч админ төлсөн гэж бүртгэнэ.
+  const two = await order(), q = (await bank(two)).data; await c.ok('POST', `/payments/${q.id}/transferred`, {}); await admin.ok('POST', '/admin/bank', { kind: 'order', ref_id: two, action: 'missing' }); await c.ok('POST', `/orders/${two}/cancel`, {}); assert.deepEqual(await c.ok('GET', '/payments'), [])
+  const three = await order(); await admin.ok('POST', '/admin/bank', { kind: 'order', ref_id: three, action: 'paid' }); assert.equal(await state(three), 'preparing')
+  await admin.ok('PUT', '/admin/settings', st)
+})
 test('хуучин API хэвээр', async () => {
   const photo = 'data:image/png;base64,' + PNG.toString('base64'), g = client()
   const r = await g('POST', '/reserves', { customer: 'Хуучин', phone: '99', lift: 'L', part: 'Ролик', qty: 1, photos: [photo, photo, photo] })

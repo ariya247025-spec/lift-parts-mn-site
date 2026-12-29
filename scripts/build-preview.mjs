@@ -8,7 +8,7 @@ await build({ entryPoints: ['preview/main.js'], bundle: true, format: 'esm', tar
     b.onLoad({ filter: /[\\/]worker[\\/].*\.js$/ }, a => ({ contents: `import { Headers, Response } from '../preview/web.js'\n` + readFileSync(a.path, 'utf8'), loader: 'js' }))
   }
 }] })
-for (const f of ['portal.js', 'portal-ui.js', 'portal-staff.js', 'portal-team.js', 'portal-masters.js', 'qr.js']) cpSync('site-assets/' + f, `${out}/${f}`)
+for (const f of ['portal.js', 'portal-ui.js', 'portal-staff.js', 'portal-team.js', 'portal-masters.js', 'portal-bank.js', 'qr.js']) cpSync('site-assets/' + f, `${out}/${f}`)
 cpSync('node_modules/sql.js/dist/sql-asm.js', out + '/sql-asm.js')
 const data = f => `data:image/webp;base64,${readFileSync('site-assets/' + f).toString('base64')}`
 let html = readFileSync('site-assets/portal.html', 'utf8')

@@ -1,10 +1,11 @@
 import { fail, hasQpay, hasSms, HttpError, isDemo, json, now, settings } from './lib.js'
 import { currentUser, login, logout, requestOtp } from './auth.js'
-import { adminBarimts, checkPayment, demoPay, listBarimts, qpayCallback, reviewBarimt, startPayment } from './payments.js'
+import { hasBank, adminBarimts, checkPayment, demoPay, listBarimts, qpayCallback, reviewBarimt, startPayment } from './payments.js'
 import { legacy } from './legacy.js'
 import * as c from './customer.js'
 import * as s from './staff.js'
 import { research, track } from './research.js'
+import * as b from './bank.js'
 import * as m from './masters.js'
 import * as o from './orgs.js'
 import * as t from './team.js'
@@ -21,7 +22,7 @@ const ANY = null, C = ['customer'], A = ['admin'], G = ['engineer'], U = ['custo
 const routes = [
   ['GET', '/api/config', ANY, async ({ env }) => {
     const v = await settings(env)
-    return { demo: isDemo(env), sms: hasSms(env), qpay: hasQpay(env), emergency_deposit: Number(v.emergency_deposit), lift_bonus: Number(v.lift_bonus), phone: v.contact_phone || '' }
+    return { demo: isDemo(env), sms: hasSms(env), qpay: hasQpay(env), bank: hasBank(v), emergency_deposit: Number(v.emergency_deposit), lift_bonus: Number(v.lift_bonus), phone: v.contact_phone || '' }
   }],
   ['GET', '/api/me', ANY, c.me],
   ['POST', '/api/otp', ANY, requestOtp], ['POST', '/api/login', ANY, login], ['POST', '/api/logout', ANY, logout],
@@ -40,6 +41,7 @@ const routes = [
   ['GET', '/api/consults', C, c.listConsults], ['POST', '/api/consults', C, c.createConsult],
   ['GET', '/api/contract', C, c.getContract], ['PUT', '/api/contract', C, c.saveContract], ['POST', '/api/contract/sign', C, c.signContract],
   ['GET', '/api/receipts', C, c.listReceipts], ['POST', '/api/receipts', C, c.createReceipt],
+  ['GET', '/api/payments', C, b.listBills], ['POST', '/api/payments/:id/transferred', C, b.transferred], ['GET', '/api/invoices/:id', ['customer', 'admin'], b.invoice], ['GET', '/api/admin/bank', A, b.adminBank], ['POST', '/api/admin/bank', A, b.markPaid],
   ['POST', '/api/payments', C, startPayment], ['POST', '/api/payments/:id/check', C, checkPayment], ['POST', '/api/payments/:id/demo', C, demoPay],
 
   ['POST', '/api/masters', ANY, m.joinMaster], ['POST', '/api/master/answer', C, m.answerOffer], ['GET', '/api/admin/masters', A, m.adminMasters], ['POST', '/api/admin/masters', A, m.addMaster], ['POST', '/api/admin/masters/:id', A, m.reviewMaster], ['POST', '/api/admin/masters/:id/remove', A, m.removeMaster],

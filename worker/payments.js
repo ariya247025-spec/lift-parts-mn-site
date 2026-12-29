@@ -1,8 +1,8 @@
-import { audit, fail, hasQpay, isDemo, mustChange, newId, now, validate } from './lib.js'
+import { audit, fail, hasQpay, isDemo, mustChange, newId, now, settings, validate } from './lib.js'
 
 const all = async stmt => (await stmt.all()).results
 // Төлбөрийн дүнг үргэлж серверийн өгөгдлөөс тооцно; браузераас дүн авахгүй.
-const SOURCES = {
+export const SOURCES = {
   order: "SELECT total AS amount FROM orders WHERE id=? AND user_id=? AND status='awaiting_payment'",
   stock: "SELECT deposit AS amount FROM stock_requests WHERE id=? AND user_id=? AND status='quoted'",
   emergency: "SELECT deposit AS amount FROM emergencies WHERE id=? AND user_id=? AND status='awaiting_payment'",
@@ -31,6 +31,7 @@ async function qpay(env, path, body, method = 'POST') {
   return method === 'DELETE' ? null : r.json()
 }
 
+export const hasBank = s => !!(s.bank_name && s.bank_account && s.bank_holder)
 function view(p) {
   const inv = p.invoice_json ? JSON.parse(p.invoice_json) : null
   return { id: p.id, kind: p.kind, amount: p.amount, status: p.status, provider: p.provider, qr_image: inv?.qr_image, links: inv?.urls?.map(u => ({ name: u.description || u.name, link: u.link })) }
@@ -41,7 +42,12 @@ export async function startPayment({ env, user, body }) {
   if (!Object.hasOwn(SOURCES, kind) || typeof ref_id !== 'string') fail(422, 'Төлбөрийн төрөл буруу байна.')
   const src = await env.DB.prepare(SOURCES[kind]).bind(ref_id, user.id).first()
   if (!src) fail(409, 'Энэ хүсэлтэд одоогоор төлөх төлбөр алга.')
-  const provider = hasQpay(env) ? 'qpay' : isDemo(env) ? 'demo' : fail(503, 'QPay холбогдоогүй тул төлбөр авах боломжгүй байна. Таны хүсэлт хадгалагдсан.')
+  const old = await env.DB.prepare('SELECT * FROM payments WHERE kind=? AND ref_id=?').bind(kind, ref_id).first()
+  if (old?.provider === 'bank' && old.transfer_at) return view(old) // шилжүүлсэн гэж мэдэгдсэн бол QPay руу сэлгэхгүй
+  const bank = hasBank(await settings(env))
+  if (body.method === 'bank' && !bank) fail(409, 'Дансаар төлөх боломж тохируулаагүй байна.')
+  if (body.method === 'bank' && old?.provider === 'qpay') await closeInvoice(env, kind, ref_id) // хоёр аргаар давхар төлөхөөс сэргийлнэ
+  const provider = body.method === 'bank' ? 'bank' : hasQpay(env) ? 'qpay' : isDemo(env) ? 'demo' : bank ? 'bank' : fail(503, 'QPay холбогдоогүй тул төлбөр авах боломжгүй байна. Таны хүсэлт хадгалагдсан.')
   // UNIQUE(kind, ref_id): хэдэн ч удаа дарсан нэг л нэхэмжлэл үүснэ.
   await env.DB.prepare('INSERT INTO payments (id,user_id,kind,ref_id,amount,provider,created_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(kind,ref_id) DO UPDATE SET provider=excluded.provider WHERE invoice_id IS NULL AND status=\'pending\'')
     .bind(newId(), user.id, kind, ref_id, src.amount, provider, now()).run()
@@ -60,7 +66,7 @@ export async function startPayment({ env, user, body }) {
 }
 
 // Нэг гүйлгээнд багцалсан тул төлбөр ба захиалгын төлөв үргэлж хамт өөрчлөгдөнө. Давтан дуудахад аюулгүй.
-const settle = (env, p) => env.DB.batch([
+export const settle = (env, p) => env.DB.batch([
   env.DB.prepare("UPDATE payments SET status='paid', paid_at=? WHERE id=? AND status='pending'").bind(now(), p.id),
   env.DB.prepare(SETTLE[p.kind]).bind(p.ref_id),
   env.DB.prepare(`INSERT INTO ebarimts (payment_id,user_id,kind,ref_id,regno,org,amount,status,created_at)
@@ -115,9 +121,10 @@ export async function closeInvoice(env, kind, ref) {
   if (!p) return
   p = await verifyQpay(env, p)
   if (p.status === 'paid') fail(409, 'Төлбөр төлөгдсөн байна. Админтай холбогдоно уу.')
+  if (p.provider === 'bank' && p.transfer_at) fail(409, 'Шилжүүлэг хийсэн гэж мэдэгдсэн байна. Өөрчлөх бол бидэн рүү залгана уу.')
   if (p.provider === 'qpay' && p.claimed_at && !p.invoice_id) fail(409, 'Нэхэмжлэл үүсэж байна. Түр хүлээгээд дахин оролдоно уу.')
   if (p.invoice_id) await qpay(env, '/v2/invoice/' + p.invoice_id, null, 'DELETE')
-  await env.DB.prepare("DELETE FROM payments WHERE id=? AND status='pending'").bind(p.id).run()
+  await env.DB.prepare("DELETE FROM payments WHERE id=? AND status='pending' AND transfer_at IS NULL").bind(p.id).run()
 }
 export async function checkPayment({ env, user, params }) {
   const p = await get(env, params[0])
