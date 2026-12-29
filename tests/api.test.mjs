@@ -137,6 +137,17 @@ test('гэрээ, баримт', async () => {
   await cust.ok('POST', '/contract/sign', { signed_file: f }); const [c] = await admin.ok('GET', '/admin/contracts')
   await admin.ok('POST', '/admin/contracts/' + c.user_id, { approve: 'yes' }); assert.equal((await cust.ok('GET', '/contract')).status, 'valid')
   assert.equal((await cust('PUT', '/contract', { appoint_file: f })).status, 409)
+  // Гэрээт дуудлага урьдчилгаагүй, шууд админд; гэрээгүй болон дууссан нь төлбөртэй.
+  const call = { brand: 'Fuji', description: 'Гэрээт', address: 'x', lat: 47.9, lng: 106.9, deposit: 0, status: 'new' }
+  assert.equal((await cust.ok('GET', '/me')).stats.contracted, 1); assert.equal((await other.ok('GET', '/me')).stats.contracted, 0)
+  const free = await cust.ok('POST', '/emergencies', call); assert.equal(free.status, 'new')
+  const seen = (await admin.ok('GET', '/admin/emergencies')).find(x => x.id === free.id); assert.equal(seen.deposit, 0)
+  assert.equal((await cust('POST', '/payments', { kind: 'emergency', ref_id: free.id })).status, 409)
+  assert.equal((await other.ok('POST', '/emergencies', call)).status, 'awaiting_payment')
+  assert.equal((await admin('POST', '/admin/contracts/' + c.user_id, { approve: 'end' })).status, 422)
+  await admin.ok('POST', '/admin/contracts/' + c.user_id, { approve: 'end', note: 'Хугацаа дууссан' })
+  assert.equal((await cust.ok('POST', '/emergencies', call)).status, 'awaiting_payment')
+  assert.equal((await admin('POST', '/admin/lifts/x', { approve: 'end', note: 'x' })).status, 422)
   const r = { regno: '1234567', paid_on: '2026-01-05', amount: '120000', txn: 'T1' }
   await cust.ok('POST', '/receipts', r); assert.equal((await cust('POST', '/receipts', r)).status, 409)
   const [x] = await admin.ok('GET', '/admin/receipts'); assert.equal((await admin('POST', '/admin/receipts/' + x.id, { action: 'issue', ebarimt_no: '1'.repeat(33) })).status, 409)

@@ -12,6 +12,7 @@ export async function me({ env, user }) {
   const row = await env.DB.prepare(`SELECT
     (SELECT COUNT(*) FROM lifts WHERE user_id=?1) lifts, (SELECT COUNT(*) FROM lifts WHERE user_id=?1 AND status='approved') approved,
     (SELECT COALESCE(SUM(amount),0) FROM bonuses WHERE user_id=?1) bonus,
+    EXISTS (SELECT 1 FROM contracts WHERE user_id=?1 AND status='valid') contracted,
     (SELECT COUNT(*) FROM orders WHERE user_id=?1 AND status IN ('awaiting_payment','preparing','shipping')) +
     (SELECT COUNT(*) FROM emergencies WHERE user_id=?1 AND status NOT IN ('closed','cancelled')) +
     (SELECT COUNT(*) FROM consults WHERE user_id=?1 AND status NOT IN ('done','cancelled')) +
@@ -188,16 +189,18 @@ export async function sendMessage({ env, user, body }) {
   return { ok: true }
 }
 
-// ---- Яаралтай дуудлага
+// ---- Яаралтай дуудлага. Хүчинтэй гэрээтэй бол урьдчилгаагүй (deposit=0), шууд админд очно. Бусад нь төлсний дараа.
 export async function createEmergency({ env, user, body }) {
   const v = validate(body, {
     brand: { required: true, max: 80 }, code: { max: 40 }, description: { required: true, max: 2000 }, address: { required: true, max: 300 },
     lat: { required: true, type: 'number', min: 41, max: 53, message: 'Байршлаа оруулна уу (Монгол Улсын хүрээнд).' }, lng: { required: true, type: 'number', min: 87, max: 120, message: 'Байршлаа оруулна уу (Монгол Улсын хүрээнд).' }
   })
-  const id = newId(), deposit = Number((await settings(env)).emergency_deposit)
-  await env.DB.prepare('INSERT INTO emergencies (id,user_id,brand,code,description,address,lat,lng,deposit,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
-    .bind(id, user.id, v.brand, v.code, v.description, v.address, v.lat, v.lng, deposit, now()).run()
-  return { id }
+  await rateLimit(env, `emergency:${user.id}`, 10, 36e5)
+  const contracted = await env.DB.prepare("SELECT 1 FROM contracts WHERE user_id=? AND status='valid'").bind(user.id).first()
+  const id = newId(), deposit = contracted ? 0 : Number((await settings(env)).emergency_deposit), status = contracted ? 'new' : 'awaiting_payment'
+  await env.DB.prepare('INSERT INTO emergencies (id,user_id,brand,code,description,address,lat,lng,deposit,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(id, user.id, v.brand, v.code, v.description, v.address, v.lat, v.lng, deposit, status, now()).run()
+  return { id, status }
 }
 // Инженерийн байршил, хугацаа зөвхөн админд; харилцагчид админы бичсэн төлөв л очно.
 export const listEmergencies = async ({ env, user }) =>

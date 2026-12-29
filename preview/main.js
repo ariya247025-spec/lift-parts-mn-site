@@ -73,6 +73,13 @@ await as(C, 'POST', '/stock', { part: 'Хаалганы мотор', description
 const em = await as(C, 'POST', '/emergencies', { brand: 'Monarch', code: '', description: 'Лифт 5-р давхарт зогссон, хүнгүй', address: 'СБД, 8-р хороо, 12-р байр', lat: 47.9203, lng: 106.9171 })
 await pay('emergency', em.id); await as(A, 'POST', '/admin/emergencies/' + em.id, { action: 'confirm' })
 await as(A, 'POST', '/admin/emergencies/' + em.id, { action: 'assign', engineer_id: (await as(G, 'GET', '/me')).user.id })
+// Гэрээт харилцагч: лифт, гэрээг админ баталсан
+const K = users.contracted = await signIn('99223344'), k = await photo(K)
+await as(K, 'PUT', '/profile', { ctype: 'organization', name: 'Гэрээт жишээ', org: 'Гэрээт СӨХ', regno: '7654321', email: 'jishee@example.com' })
+const kl = await as(K, 'POST', '/lifts', { name: '1-р орц', address: 'ХУД, 3-р хороо, 5-р байр', brand: 'Hyundai', model: 'STVF', rope_diameter: '10', rope_length: '60', cabinet_file: k, door_file: k, cabin_file: k })
+await as(K, 'POST', `/lifts/${kl.id}/submit`, {}); await as(A, 'POST', '/admin/lifts/' + kl.id, { approve: 'yes' })
+await as(K, 'PUT', '/contract', { appoint_file: k, license_file: k, hoa_file: k, director_file: k }); await as(K, 'POST', '/contract/sign', { signed_file: k })
+await as(A, 'POST', '/admin/contracts/' + (await as(K, 'GET', '/me')).user.id, { approve: 'yes' })
 await as(C, 'POST', '/messages', { text: 'Хаалганы ролик хэр удаан хүргэгдэх вэ?' })
 await as(C, 'POST', '/consults', { type: 'handover', description: 'Шинэ лифт хүлээж авахад юу шалгах вэ?' })
 await as(A, 'PUT', '/admin/settings', { ...await as(A, 'GET', '/admin/settings'), reward_enabled: '1', contact_phone: __PHONE__ })

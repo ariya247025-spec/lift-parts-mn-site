@@ -108,7 +108,7 @@ async function engineer(env, id) {
   return await env.DB.prepare("SELECT * FROM users WHERE id=? AND role='engineer'").bind(id).first() || fail(422, 'Инженер олдсонгүй.')
 }
 export const engineerJobs = async ({ env, user }) => ({
-  emergencies: (await all(env.DB.prepare(`SELECT e.id,e.brand,e.code,e.description,e.address,e.lat,e.lng,e.status,e.eta_minutes,e.report,e.report_files,e.rating,e.created_at,${cust} FROM emergencies e JOIN users u ON u.id=e.user_id WHERE e.engineer_id=? AND e.status<>'cancelled' ORDER BY e.created_at DESC LIMIT 100`).bind(user.id))).map(parseEm),
+  emergencies: (await all(env.DB.prepare(`SELECT e.id,e.brand,e.code,e.description,e.address,e.lat,e.lng,e.status,e.eta_minutes,e.report,e.report_files,e.rating,e.created_at,e.deposit=0 contracted,${cust} FROM emergencies e JOIN users u ON u.id=e.user_id WHERE e.engineer_id=? AND e.status<>'cancelled' ORDER BY e.created_at DESC LIMIT 100`).bind(user.id))).map(parseEm),
   consults: await all(env.DB.prepare(`SELECT c.*,${cust} FROM consults c JOIN users u ON u.id=c.user_id WHERE c.engineer_id=? AND c.status<>'cancelled' ORDER BY c.created_at DESC LIMIT 100`).bind(user.id)),
   rate: Number((await settings(env)).consult_rate)
 })
@@ -161,12 +161,13 @@ export async function adminReply({ env, user, params, body }) {
 // ---- Гэрээ, баримт
 export const adminContracts = ({ env }) => all(env.DB.prepare(`SELECT c.*,${cust} FROM contracts c JOIN users u ON u.id=c.user_id ORDER BY c.status<>'signed_uploaded', c.updated_at DESC LIMIT 200`))
 export async function reviewContract({ env, user, params, body }) {
-  const v = validate(body, { approve: { required: true, oneOf: ['yes', 'no'] }, note: { max: 500, required: body.approve === 'no', message: 'Буцаах шалтгаанаа бичнэ үү.' } })
+  const v = validate(body, { approve: { required: true, oneOf: ['yes', 'no', 'end'] }, note: { max: 500, required: body.approve !== 'yes', message: 'Шалтгаанаа бичнэ үү.' } })
   if (v.approve === 'yes') {
     const owner = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(params[0]).first() || fail(404, 'Гэрээ олдсонгүй.')
     if ((await contractState(env, owner)).need.length) fail(409, 'Гэрээний материал дутуу болсон байна.')
   }
-  await mustChange(env.DB.prepare("UPDATE contracts SET status=?,admin_note=?,updated_at=? WHERE user_id=? AND status='signed_uploaded'").bind(v.approve === 'yes' ? 'valid' : 'rejected', v.note, now(), params[0]))
+  // end: гэрээ дуусгавар болоход урьдчилгаагүй дуудлагын эрх хаагдана.
+  await mustChange(env.DB.prepare('UPDATE contracts SET status=?,admin_note=?,updated_at=? WHERE user_id=? AND status=?').bind(v.approve === 'yes' ? 'valid' : 'rejected', v.note, now(), params[0], v.approve === 'end' ? 'valid' : 'signed_uploaded'))
   await audit(env, user, 'contract_' + v.approve, params[0]).run()
   return { ok: true }
 }
