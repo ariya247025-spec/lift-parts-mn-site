@@ -152,7 +152,7 @@ const pages = {
 }
 const payButton = (kind, id, amount, text = 'QPay-ээр төлөх') => `<button data-act="pay" data-kind="${kind}" data-id="${id}">${text} · ${money(amount)}</button>`
 // Баримт авах СӨХ. Холбож бүртгэдгийг сонголтын дэргэд ил мэдэгдэнэ.
-const LINK = 'Баримт авсан СӨХ, ХХК-ийг таны бүртгэлтэй холбож хадгална. Олон газрын нэр дээр авдаг бол хувиараа засвар хийдэг гэж ангилж, хамтрах санал тавихаар залгаж болно.'
+const LINK = 'Баримт авсан СӨХ, ХХК-ийг таны бүртгэлтэй холбож хадгална. Олон удаа эсвэл олон газрын нэр дээр авдаг бол танд хамтрах санал тавьж болно.'
 const orgName = o => o.org || `РД ${o.regno}`
 const BARIMT = { waiting: ['Баримт гарч байна', 'warn'], sending: ['Баримт гарч байна', 'warn'], failed: ['Баримт гарч байна', 'warn'], issued: ['Баримт гарсан', 'ok'], demo: ['ДЕМО: бодит баримт биш', 'warn'] }
 const barimt = b => b ? `<div class="listitem"><div class="row"><strong>🧾 ${E(orgName(b))}</strong>${pill(BARIMT[b.status])}</div><p>РД ${E(b.regno)} · ${money(b.amount)}${b.ddtd ? `<br>ДДТД: <b>${E(b.ddtd)}</b>` : ''}</p>${b.status === 'issued' && b.qr ? `<button class="secondary small" data-act="barimtQr" data-qr="${E(b.qr)}">Баримтын QR харах</button>` : ''}</div>` : ''
