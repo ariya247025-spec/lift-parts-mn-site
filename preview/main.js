@@ -3,11 +3,12 @@ import worker from '../worker/index.js'
 import base from '../drizzle/0000_reserve_requests.sql'
 import portal from '../drizzle/0001_customer_portal.sql'
 import registrySql from '../drizzle/0002_registry_rewards.sql'
+import teamSql from '../drizzle/0004_building_team.sql'
 import eventsSql from '../drizzle/0003_research_events.sql'
 import seed from '../seed/demo.sql'
 
 const SQL = await window.initSqlJs(), raw = new SQL.Database()
-for (const s of [base, portal, registrySql, eventsSql, seed]) raw.exec(s)
+for (const s of [base, portal, registrySql, eventsSql, teamSql, seed]) raw.exec(s)
 const statement = (sql, args = []) => ({
   bind: (...a) => statement(sql, a),
   exec() {
@@ -73,6 +74,13 @@ await as(C, 'POST', '/stock', { part: 'Хаалганы мотор', description
 const em = await as(C, 'POST', '/emergencies', { brand: 'Monarch', code: '', description: 'Лифт 5-р давхарт зогссон, хүнгүй', address: 'СБД, 8-р хороо, 12-р байр', lat: 47.9203, lng: 106.9171 })
 await pay('emergency', em.id); await as(A, 'POST', '/admin/emergencies/' + em.id, { action: 'confirm' })
 await as(A, 'POST', '/admin/emergencies/' + em.id, { action: 'assign', engineer_id: (await as(G, 'GET', '/me')).user.id })
+// Байрны баг: лифтчин, механик
+await as(C, 'PUT', '/service', { service_org: 'Жишээ Лифт Сервис ХХК', service_phone: '99000011' })
+await as(C, 'POST', '/team', { name: 'Бат', phone: '99112244', role: 'attendant' }); await as(C, 'POST', '/team', { name: 'Дорж', phone: '99112255', role: 'mechanic' })
+users.attendant = await signIn('99112244'); users.mechanic = await signIn('99112255')
+await as(users.attendant, 'POST', '/work/reports', { lift_id: one.id, description: '5-р давхарт зогссон, хаалга хаагдахгүй', code: 'E31', photos: [await photo(users.attendant)] })
+const wish = await as(users.mechanic, 'POST', '/work/parts', { lift_id: one.id, part: 'Хаалганы ролик', qty: 2, photos: [await photo(users.mechanic)] })
+await as(A, 'POST', '/admin/stock/' + wish.id, { action: 'quote', unit_price: 60000, note: 'Маргааш хүргэнэ.' })
 // Гэрээт харилцагч: лифт, гэрээг админ баталсан
 const K = users.contracted = await signIn('99223344'), k = await photo(K)
 await as(K, 'PUT', '/profile', { ctype: 'organization', name: 'Гэрээт жишээ', org: 'Гэрээт СӨХ', regno: '7654321', email: 'jishee@example.com' })
@@ -96,6 +104,7 @@ const fix = () => document.querySelectorAll('img[src^="/api/files/"]').forEach(i
 new MutationObserver(fix).observe(document.body, { childList: true, subtree: true })
 document.addEventListener('click', e => {
   const a = e.target.closest('a[href^="/api/files/"]')
+  if (e.target.closest('a[href^="sms:"]')) { e.preventDefault(); return say('Бодит сайтад мессеж бэлдэж нээнэ.') }
   if (e.target.closest('a[href^="tel:"]')) { e.preventDefault(); return say(`Бодит сайтад ${e.target.closest('a').getAttribute('href').slice(4)} руу залгана.`) }
   if (e.target.closest('a[href$="registry-csv"]')) { e.preventDefault(); return say('Урьдчилсан хувилбарт татахгүй. Бодит сайтад ажиллана.') }
   if (!a) return

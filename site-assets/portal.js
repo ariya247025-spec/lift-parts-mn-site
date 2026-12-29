@@ -1,4 +1,5 @@
 import { $, api, bind, extras, pickBrand, pickPlace, pickType, box, bubbles, CONSULT, CONTRACT, CTYPE, date, E, EMERGENCY, field, fileLink, form, LIFT, list, locate, modal, money, note, ORDER, photos, pill, RECEIPT, sendFile, short, STOCK, toast, upload, visual } from './portal-ui.js'
+import { fitPill, teamActs, teamForms, teamPages } from './portal-team.js'
 import { staffForms, staffMenu, staffPages } from './portal-staff.js'
 
 const state = { user: null, stats: null, cfg: {}, page: 'home', arg: null, step: 0, next: null, prefill: {}, code: '' }
@@ -7,10 +8,12 @@ try { const c = JSON.parse(localStorage.getItem('lp-cart') || '[]'); if (Array.i
 const saveCart = () => { try { localStorage.setItem('lp-cart', JSON.stringify(cart)) } catch { /* хувийн горим */ } }
 const cartCount = () => cart.reduce((s, i) => s + i.qty, 0), cartTotal = () => cart.reduce((s, i) => s + i.qty * i.price, 0)
 
-const menu = [['home', '🏠', 'Нүүр'], ['profile', '👤', 'Миний мэдээлэл'], ['catalog', '🧰', 'Сэлбэг худалдан авах'], ['reserve', '📷', 'Сэлбэгийн үнэ асуух'], ['emergency', '🚨', 'Яаралтай засвар'], ['diagnosis', '🔎', 'Алдааны код оношлогоо'], ['consult', '💬', 'Инженерийн зөвлөгөө'], ['contract', '📄', 'Гэрээ байгуулах'], ['receipt', '🧾', 'Төлбөрийн баримт'], ['orders', '🚚', 'Миний захиалга'], ['rewards', '🎁', 'Урамшуулал']]
+const menu = [['home', '🏠', 'Нүүр'], ['profile', '👤', 'Миний мэдээлэл'], ['team', '🏢', 'Байр, лифтчин'], ['catalog', '🧰', 'Сэлбэг худалдан авах'], ['reserve', '📷', 'Сэлбэгийн үнэ асуух'], ['emergency', '🚨', 'Яаралтай засвар'], ['diagnosis', '🔎', 'Алдааны код оношлогоо'], ['consult', '💬', 'Инженерийн зөвлөгөө'], ['contract', '📄', 'Гэрээ байгуулах'], ['receipt', '🧾', 'Төлбөрийн баримт'], ['orders', '🚚', 'Миний захиалга'], ['rewards', '🎁', 'Урамшуулал']]
 const tabs = [['home', '🏠', 'Нүүр'], ['catalog', '🧰', 'Сэлбэг'], ['orders', '🚚', 'Захиалга'], ['me', '👤', 'Би']]
-const tabOf = p => ({ home: 'home', login: '', catalog: 'catalog', cart: 'catalog', reserve: 'catalog', orders: 'orders', emergency: 'orders' })[p] ?? 'me'
+const tabOf = p => ({ home: 'home', work: 'home', login: '', catalog: 'catalog', cart: 'catalog', reserve: 'catalog', orders: 'orders', emergency: 'orders' })[p] ?? 'me'
 const open = ['home', 'catalog', 'diagnosis', 'login', 'me']
+// Зөвхөн лифтчин, инженер, механикаар ажилладаг хүнд нүүр нь ажлын хуудас.
+const worker = () => !!state.stats?.works && !state.stats.lifts
 const nextStep = x => x ? `<div class="next">👉 ${x}</div>` : ''
 const phoneFmt = p => `${p.slice(0, -4)} ${p.slice(-4)}`
 
@@ -32,15 +35,23 @@ const productCard = p => `<article class="product">${visual(p)}<div class="body"
 const cartBar = () => cart.length ? `<div class="cartbar row"><strong>Сагс: ${cartCount()} ш · ${money(cartTotal())}</strong><button data-page="cart">Захиалах →</button></div>` : ''
 
 const telOf = () => (state.cfg.phone || '').replace(/[^+\d]/g, '')
-// Гэрээт харилцагч компани руу шууд залгана. Гэрээгүй хүнийг төлбөр хүлээлгэхгүйн тулд эхлээд 101 рүү чиглүүлнэ.
-const trapped = () => {
-  const ph = telOf(), con = state.stats?.contracted
-  const own = alt => ph ? `<a class="sosbtn ${alt}" href="tel:${ph}">📞 ${con ? '' : 'Гэрээт байгууламж: '}${E(state.cfg.phone)}</a>` : '', rescue = alt => `<a class="sosbtn ${alt}" href="tel:101">${con ? '' : '📞 '}Онцгой байдал 101</a>`
-  return `<section class="sos" id="sos"><h2>🆘 Лифтэнд хүн гацсан уу?</h2><p>${con ? 'Та гэрээтэй тул урьдчилж төлөхгүй. Шууд залгаарай.' : 'Аврах албанд шууд залгаарай. Манайтай гэрээтэй байгууламж бол манай дугаарт залгана уу.'}</p>${con ? own('') + rescue(ph ? 'alt' : '') : rescue('') + own('alt')}<p><b>Хаалгыг хүчээр бүү онгойлгоорой.</b> Гацсан хүнтэй ярьж тайвшруулаад, тусламж иртэл хүлээнэ үү. Утаа, гал, бие муудсан хүн байвал эхлээд 101, 103 руу залгана уу.</p></section>`
+// Гацсан хүнийг байрны лифтчин гаргана. Манай дугаар зөвхөн гэрээт байранд; гэрээгүй хүнийг төлбөр хүлээлгэхгүй.
+const trapped = site => {
+  const s = state.stats, ph = telOf(), tel = []
+  if (site) { if (site.service_phone) tel.push([site.service_phone, E(site.service_org)]) } else {
+    if (s?.attendant) tel.push([s.attendant, 'Байрны лифтчин'])
+    if (ph && s?.contracted) tel.push([ph, E(state.cfg.phone)])
+  }
+  tel.push(['101', 'Онцгой байдал 101'])
+  if (ph && !state.user) tel.push([ph, 'Гэрээт байгууламж: ' + E(state.cfg.phone)])
+  const lead = site ? 'Гацсан хүнийг зөвхөн сургалтад хамрагдсан лифтчин, механик журмынхаа дагуу гаргана. Боломжгүй бол шууд залгаарай.' : s?.attendant || s?.contracted ? 'Шууд залгаарай. Урьдчилж төлөх шаардлагагүй.' : 'Эхлээд байрныхаа лифтчинд хэлээрэй. Холбогдохгүй бол аврах албанд залгана уу.'
+  return `<section class="sos" id="sos"><h2>🆘 Лифтэнд хүн гацсан уу?</h2><p>${lead}</p>${tel.map(([n, name], i) => `<a class="sosbtn ${i ? 'alt' : ''}" href="tel:${n}">📞 ${name}</a>`).join('')}${state.user && !site && !s.attendant ? '<p><button class="secondary small" data-page="team">+ Байрныхаа лифтчний утсыг нэмэх</button></p>' : ''}<p>${site ? '' : '<b>Хаалгыг хүчээр бүү онгойлгоорой.</b> '}Гацсан хүнтэй ярьж тайвшруулна уу. Утаа, гал, бие муудсан хүн байвал эхлээд 101, 103 руу залгана уу.</p></section>`
 }
 
 const pages = {
+  ...teamPages(state, site => trapped(site)),
   async home() {
+    if (worker()) return pages.work()
     const u = state.user, s = state.stats, items = (await api('/products')).slice(0, 3)
     const head = u ? `<div class="cards"><div class="metric"><span>Бүртгэлтэй лифт</span><strong>${s.lifts} / 10</strong></div><div class="metric"><span>Бонусын үлдэгдэл</span><strong>${money(s.bonus)}</strong></div><div class="metric"><span>Идэвхтэй хүсэлт</span><strong>${s.active}</strong></div></div>${!s.approved ? `<section class="box"><div class="row"><div><h2>🎁 ${money(state.cfg.lift_bonus)} бонус авах</h2><p>Лифтээ бүрэн бүртгүүлж, админ баталгаажуулахад нэг удаа олгоно.</p></div><button data-page="profile">${s.lifts ? 'Бүртгэлээ гүйцээх' : 'Лифт бүртгүүлэх'}</button></div></section>` : ''}` : ''
     return trapped() + head
@@ -49,14 +60,14 @@ const pages = {
   },
   login() {
     const s = state.cfg, off = !s.sms && !s.demo
-    return (state.next === 'emergency' ? trapped() : '') + `<section class="box" style="max-width:520px"><h2>Нэвтрэх</h2>${off ? note('SMS үйлчилгээ холбогдоогүй тул одоогоор нэвтрэх боломжгүй байна.') : ''}
+    return (/^(emergency|work)/.test(state.next || '') ? trapped() : '') + `<section class="box" style="max-width:520px"><h2>Нэвтрэх</h2>${off ? note('SMS үйлчилгээ холбогдоогүй тул одоогоор нэвтрэх боломжгүй байна.') : ''}
     <form data-form="otp" novalidate><p>Утасны дугаараа бичнэ үү. Нууц үг хэрэггүй.</p>${field('Утасны дугаар', 'phone', { type: 'tel', ph: '9911 2233', attrs: 'autocomplete="tel" inputmode="tel"', value: state.phone || '', req: true })}<div class="formmsg" role="alert"></div><button ${off ? 'disabled' : ''}>Код авах</button></form>
     <div id="codeStep" class="hide"><p id="sentTo"></p><div id="demoCode"></div>${form('login', field('Мессежээр ирсэн 6 оронтой код', 'code', { attrs: 'inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="font-size:28px;letter-spacing:8px;text-align:center"', req: true }), 'Нэвтрэх')}<button class="secondary" style="margin-top:10px" data-act="otherPhone">Дугаар солих / дахин код авах</button></div></section>`
   },
   me() {
     const u = state.user, link = (p, t) => `<button data-page="${p}">${t}</button>`
     return (u ? box(E(u.name || 'Миний хэсэг'), `<p>${E(phoneFmt(u.phone))} · Бонус: <b>${money(state.stats.bonus)}</b></p>`) : box('Нэвтрээгүй байна', '<p>Захиалга, лифтээ харахын тулд утасны дугаараараа нэвтэрнэ үү.</p><button data-page="login">Нэвтрэх</button>'))
-      + box('Миний', `<div class="links">${link('profile', '🛗 Мэдээлэл ба лифтүүд')}${link('reserve', '📷 Үнийн хүсэлтүүд')}${link('emergency', '🚨 Засварын дуудлага')}${link('rewards', '🎁 Урамшуулал')}</div>`)
+      + box('Миний', `<div class="links">${state.stats?.works ? link('work', '🔧 Миний хариуцдаг байр') : ''}${link('profile', '🛗 Мэдээлэл ба лифтүүд')}${link('team', '🏢 Байр, лифтчин, QR')}${link('reserve', '📷 Үнийн хүсэлтүүд')}${link('emergency', '🚨 Засварын дуудлага')}${link('rewards', '🎁 Урамшуулал')}</div>`)
       + box('Үйлчилгээ', `<div class="links">${link('diagnosis', '🔎 Алдааны код шалгах')}${link('consult', '💬 Инженерээс асуух')}${link('contract', '📄 Гэрээ')}${link('receipt', '🧾 Төлбөрийн баримт')}</div>`) + (u ? '<button class="secondary" data-act="logout">Гарах</button>' : '')
   },
   async profile() {
@@ -94,7 +105,7 @@ const pages = {
   async reserve() {
     const [items, lifts] = await Promise.all([api('/stock'), api('/lifts')]), part = state.prefill.part || ''
     return box('Сэлбэгийн үнэ асуух', '<p>Сэлбэгийнхээ зургийг илгээнэ үү. Нэрийг нь мэдэхгүй байсан ч болно.</p>' + form('stock', `${upload('Сэлбэгийн зураг (5 хүртэл)', 'photos', { multi: 5, req: true })}<details ${part ? 'open' : ''}><summary>Нэмэлт мэдээлэл (заавал биш)</summary>${field('Сэлбэгийн нэр', 'part', { value: part })}${field('Тоо ширхэг', 'qty', { type: 'number', value: 1, attrs: 'min="1"' })}${lifts.length ? pickLift(lifts) : ''}${field('Тайлбар', 'description', { area: true, ph: 'Загвар, хэмжээ, асуудал…' })}</details>`, 'Үнэ асуух'))
-      + box('Миний үнийн хүсэлт', list(items, r => `<div class="listitem"><div class="row"><strong>${E(r.part)} × ${r.qty}</strong>${pill(STOCK[r.status])}</div>${r.description ? `<p>${E(r.description)}</p>` : ''}${photos(r.photos)}${nextStep({ waiting_quote: 'Бид үнэ гаргаж байна. Танаас хийх зүйл алга.', quoted: 'Үнэ гарлаа. 50%-ийг төлбөл агуулахад нөөцөлнө.', reserved: 'Сэлбэг тань нөөцлөгдсөн. Бид авах цагийг тохирно.' }[r.status])}${r.total ? `<p>Нийт: <b>${money(r.total)}</b> · Урьдчилгаа 50%: <b>${money(r.deposit)}</b></p>` : ''}${r.admin_note ? note(E(r.admin_note)) : ''}${r.status === 'quoted' ? payButton('stock', r.id, r.deposit) : ''}</div>`, 'Одоогоор хүсэлт байхгүй.'))
+      + box('Миний үнийн хүсэлт', list(items, r => `<div class="listitem"><div class="row"><strong>${E(r.part)} × ${r.qty}</strong>${pill(STOCK[r.status])}</div>${r.requested_by ? `<p>👷 ${E(r.requested_by)}</p>` : ''}${r.description ? `<p>${E(r.description)}</p>` : ''}${photos(r.photos)}${r.status === 'quoted' && r.requested_by && !r.fit ? note('Төлөхөөсөө өмнө инженер, механикаараа таарахыг нь баталгаажуулаарай.') : ''}${fitPill(r)}${nextStep({ waiting_quote: 'Бид үнэ гаргаж байна. Танаас хийх зүйл алга.', quoted: 'Үнэ гарлаа. 50%-ийг төлбөл агуулахад нөөцөлнө.', reserved: 'Сэлбэг тань нөөцлөгдсөн. Бид авах цагийг тохирно.' }[r.status])}${r.total ? `<p>Нийт: <b>${money(r.total)}</b> · Урьдчилгаа 50%: <b>${money(r.deposit)}</b></p>` : ''}${r.admin_note ? note(E(r.admin_note)) : ''}${r.status === 'quoted' ? payButton('stock', r.id, r.deposit) : ''}</div>`, 'Одоогоор хүсэлт байхгүй.'))
   },
   async emergency() {
     const [items, lifts] = await Promise.all([api('/emergencies'), api('/lifts')]), l = lifts[0] || {}, con = state.stats.contracted, fee = money(state.cfg.emergency_deposit)
@@ -252,7 +263,7 @@ const acts = {
 function drawNav() {
   const u = state.user, item = ([id, ic, t]) => `<button class="nav ${state.page === id ? 'on' : ''}" ${state.page === id ? 'aria-current="page"' : ''} data-page="${id}">${ic} ${t}</button>`
   if (u && u.role !== 'customer') $('#nav').innerHTML = `<div class="group">${u.role === 'admin' ? 'Админ удирдлага' : 'Инженерийн ажил'}</div>` + staffMenu[u.role].map(item).join('') + '<button class="nav" data-act="logout">🚪 Гарах</button>'
-  else $('#nav').innerHTML = '<div class="group">Үндсэн цэс</div>' + menu.map(item).join('') + (cart.length ? `<button class="nav ${state.page === 'cart' ? 'on' : ''}" data-page="cart">🛒 Сагс <span class="badge">${cartCount()}</span></button>` : '')
+  else $('#nav').innerHTML = '<div class="group">Үндсэн цэс</div>' + (u && state.stats.works && !worker() ? item(['work', '🔧', 'Миний хариуцдаг байр']) : '') + menu.map(item).join('') + (cart.length ? `<button class="nav ${state.page === 'cart' ? 'on' : ''}" data-page="cart">🛒 Сагс <span class="badge">${cartCount()}</span></button>` : '')
   document.body.classList.toggle('cust', !u || u.role === 'customer')
   $('#tabs').innerHTML = tabs.map(([id, ic, n]) => `<button data-page="${id}" class="${tabOf(state.page) === id ? 'on' : ''}" ${tabOf(state.page) === id ? 'aria-current="page"' : ''}><i>${ic}</i>${n}${id === 'catalog' && cart.length ? `<span class="badge">${cartCount()}</span>` : ''}</button>`).join('')
   const ph = telOf(); $('#call').classList.toggle('hide', !ph || !!(u && u.role !== 'customer')); if (ph) $('#call').href = 'tel:' + ph
@@ -263,9 +274,9 @@ async function render(scroll) {
   const mine = ++turn, u = state.user, staff = u && u.role !== 'customer'
   const table = staff ? staffPages[u.role] : pages
   if (!Object.hasOwn(table, state.page)) { if (staff) return go(Object.keys(table)[0]); state.page = 'home' }
-  if (!u && !open.includes(state.page) && state.page !== 'cart') { state.next = state.page; state.page = 'login' }
+  if (!u && !open.includes(state.page) && state.page !== 'cart') { state.next = state.page + (state.arg ? '/' + state.arg : ''); state.page = 'login' }
   if (u && state.page === 'login') state.page = 'home'
-  drawNav(); $('#hero').classList.toggle('hide', state.page !== 'home')
+  drawNav(); $('#hero').classList.toggle('hide', state.page !== 'home' || worker())
   if (scroll) { closePay(); $('#view').innerHTML = '<section class="box">Ачаалж байна…</section>'; scrollTo(0, 0); $('#nav .on')?.scrollIntoView({ block: 'nearest', inline: 'center' }) }
   let html
   try { html = await table[state.page](state.arg) } catch (e) {
@@ -288,7 +299,7 @@ setInterval(async () => {
 }, 10000)
 
 $('#loginEntry').onclick = () => go(!state.user ? 'login' : state.user.role === 'customer' ? 'me' : Object.keys(staffPages[state.user.role])[0])
-bind(forms, acts, go, async out => { if (out !== false) await refresh() })
+bind({ ...forms, ...teamForms }, Object.assign(acts, teamActs(refresh)), go, async out => { if (out !== false) await refresh() })
 addEventListener('hashchange', route)
 // 6 орон бөглөгдмөгц өөрөө нэвтэрнэ.
 document.addEventListener('input', e => { if (e.target.name === 'code' && e.target.closest('[data-form=login]')) { e.target.value = e.target.value.replace(/\D/g, ''); if (e.target.value.length === 6) e.target.form.requestSubmit() } })

@@ -37,8 +37,9 @@ export async function registry({ env }) {
       SELECT COALESCE(l.brand,'') brand,i.name part,i.qty bought,0 asked FROM order_items i JOIN orders o ON o.id=i.order_id LEFT JOIN lifts l ON l.id=o.lift_id WHERE o.status IN ('preparing','shipping','delivered')
       UNION ALL SELECT COALESCE(l.brand,''),s.part,0,s.qty FROM stock_requests s LEFT JOIN lifts l ON l.id=s.lift_id WHERE s.status<>'rejected')
       GROUP BY lower(brand),lower(part) ORDER BY bought+asked DESC LIMIT 50`)
+    , env.DB.prepare("SELECT COALESCE(l.brand,'') name,COUNT(*) count FROM breakdowns b JOIN lifts l ON l.id=b.lift_id GROUP BY lower(name) ORDER BY count DESC LIMIT 15")
   ])).map(x => x.results)
-  return { ...r[0][0], target: Number((await settings(env)).registry_target), brands: r[1], types: r[2], districts: r[3], years: r[4], parts: r[5] }
+  return { broken: r[6], ...r[0][0], target: Number((await settings(env)).registry_target), brands: r[1], types: r[2], districts: r[3], years: r[4], parts: r[5] }
 }
 export async function exportCsv({ env, user }) {
   const { results } = await env.DB.prepare(UNION).all(), cols = ['origin', 'district', 'brand', 'model', 'lift_type', 'made_year', 'floors', 'capacity_kg', 'status']

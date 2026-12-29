@@ -1,3 +1,4 @@
+import { teamFile } from './team.js'
 import { TYPES } from './registry.js'
 import { closeInvoice } from './payments.js'
 import { fail, mustChange, newId, normBrand, normCode, now, ownFiles, rateLimit, settings, validate } from './lib.js'
@@ -13,6 +14,8 @@ export async function me({ env, user }) {
     (SELECT COUNT(*) FROM lifts WHERE user_id=?1) lifts, (SELECT COUNT(*) FROM lifts WHERE user_id=?1 AND status='approved') approved,
     (SELECT COALESCE(SUM(amount),0) FROM bonuses WHERE user_id=?1) bonus,
     EXISTS (SELECT 1 FROM contracts WHERE user_id=?1 AND status='valid') contracted,
+    (SELECT COUNT(*) FROM team WHERE phone=(SELECT phone FROM users WHERE id=?1)) works,
+    (SELECT phone FROM team WHERE owner_id=?1 AND role='attendant' ORDER BY created_at LIMIT 1) attendant,
     (SELECT COUNT(*) FROM orders WHERE user_id=?1 AND status IN ('awaiting_payment','preparing','shipping')) +
     (SELECT COUNT(*) FROM emergencies WHERE user_id=?1 AND status NOT IN ('closed','cancelled')) +
     (SELECT COUNT(*) FROM consults WHERE user_id=?1 AND status NOT IN ('done','cancelled')) +
@@ -55,7 +58,7 @@ export async function upload({ req, env, user, url }) {
 }
 export async function getFile({ env, user, params }) {
   const f = await env.DB.prepare('SELECT * FROM files WHERE id=?').bind(params[0]).first()
-  const allowed = f && (f.is_public || (user && (user.role === 'admin' || f.owner_id === user.id || f.shared_with === user.id)))
+  const allowed = f && (f.is_public || (user && (user.role === 'admin' || f.owner_id === user.id || f.shared_with === user.id || (user.role === 'customer' && await teamFile(env, user, f.id)))))
   if (!allowed) fail(404, 'Файл олдсонгүй.')
   const obj = await env.BUCKET.get(`portal/${f.id}`)
   if (!obj) fail(404, 'Файл олдсонгүй.')

@@ -1,4 +1,5 @@
 // Админ болон инженерийн харагдац. Эрхийг сервер шалгана; энд зөвхөн дэлгэц.
+import { fitPill } from './portal-team.js'
 import { api, box, extras, PLACES, pickBrand, pickPlace, pickType, TYPE, bubbles, CONSULT, CONTRACT, CTYPE, date, E, EMERGENCY, field, fileLink, form, LIFT, list, locate, mapLink, money, note, ORDER, photos, pill, RECEIPT, short, STOCK, upload } from './portal-ui.js'
 
 const LEVEL = { none: 'Заагаагүй', professional: 'Мэргэшсэн инженер', consulting: 'Зөвлөх инженер' }
@@ -34,7 +35,7 @@ export const staffPages = {
     async 'a-registry'() {
       const r = await api('/admin/registry'), pc = r.total / r.target * 100
       return box('Монголын лифтний нэгдсэн сан', `<div class="price">${r.total.toLocaleString('en-US')} / ${r.target.toLocaleString('en-US')}</div><div class="progress" style="margin:8px 0"><i style="width:${Math.min(100, pc)}%"></i></div><p>Зорилтын ${pc.toFixed(1)}% · Судалгаагаар ${r.survey} · Харилцагчийн ${r.total - r.survey}, үүнээс баталгаажсан ${r.approved}</p><p class="subtle">Зорилтот тоог Тохиргооноос өөрчилнө. Харилцагч болон судалгаагаар нэг лифт хоёр удаа орсон байж болно.</p><a class="linkbtn" href="/api/admin/registry-csv">⬇ Excel (CSV) татах</a>`)
-        + `<div class="grid2">${box('Брэнд', bars(r.brands))}${box('Төрөл', bars(r.types, x => TYPE[x]))}${box('Дүүрэг / аймаг', bars(r.districts))}${box('Үйлдвэрлэсэн он', bars(r.years))}</div>`
+        + `<div class="grid2">${box('Брэнд', bars(r.brands))}${box('Төрөл', bars(r.types, x => TYPE[x]))}${box('Дүүрэг / аймаг', bars(r.districts))}${box('Үйлдвэрлэсэн он', bars(r.years))}${box('Их эвдэрдэг брэнд', '<p>Лифтчдийн бүртгэсэн дуудлагаар.</p>' + bars(r.broken))}</div>`
         + box('Брэнд бүрд хэрэгтэй сэлбэг', '<p>Юуг нөөцлөхөө эндээс харна.</p>' + list(r.parts, p => `<div class="listitem split"><span><b>${E(p.part)}</b><br><span class="subtle">${E(p.brand || 'Лифт заагаагүй')}</span></span><span>Авсан ${p.bought} · Асуусан ${p.asked}</span></div>`, 'Өгөгдөл алга.'))
         + box('Лифт нэмэх', surveyForm())
         + box('Excel-ээс олноор оруулах', `<p>Дараах дарааллаар 10 багана бэлдээд хуулж тавина (толгой мөргүй, 500 хүртэл мөр):</p><p class="subtle">Дүүрэг/аймаг, хаяг, лифтний дугаар, брэнд, загвар, төрөл, он, давхар, даац, эх сурвалж</p><p class="subtle">Төрөл: ${Object.values(TYPE).join(', ')}. Дүүргийн нэр: ${PLACES.slice(0, 9).join(', ')}…</p>` + form('surveyImport', field('Мөрүүд', 'text', { area: true, req: true }), 'Оруулах'))
@@ -56,7 +57,7 @@ export const staffPages = {
     async 'a-stock'() {
       const d = await api('/admin/stock')
       return box('Эрэлт (төлбөргүй хүсэлт)', '<p>Зөвхөн админд харагдана.</p>' + list(d.demand, r => `<div class="listitem split"><span>${E(r.part)}</span><b>${r.requests} хүсэлт · ${r.qty} ш</b></div>`, 'Өгөгдөл алга.'))
-        + box('Нөөцийн хүсэлт', list(d.items, r => `<div class="listitem"><div class="row"><strong>${E(r.part)} × ${r.qty}</strong>${pill(STOCK[r.status])}</div>${who(r)}<p>${E(r.description)}</p>${photos(r.photos)}${r.total ? `<p>Нийт ${money(r.total)} · 50%: ${money(r.deposit)}</p>` : ''}${r.status === 'waiting_quote' ? form('aStock', field('Сэлбэгийн зөв нэр', 'part', { value: r.part }) + field('Үйлдэл', 'action', { options: [['quote', 'Үнэ баталж илгээх'], ['reject', 'Боломжгүй гэж хариулах']] }) + field('Нэгжийн үнэ (₮)', 'unit_price', { type: 'number' }) + field('Тайлбар', 'note'), 'Илгээх', { id: r.id }) : ''}${r.status === 'reserved' ? form('aStock', '<input type="hidden" name="action" value="issue">', 'Үлдэгдлийг авч олгосон', { id: r.id }) : ''}</div>`, 'Хүсэлт алга.'))
+        + box('Нөөцийн хүсэлт', list(d.items, r => `<div class="listitem"><div class="row"><strong>${E(r.part)} × ${r.qty}</strong>${pill(STOCK[r.status])}</div>${who(r)}${r.requested_by ? `<p>Хүсэлт илгээсэн: ${E(r.requested_by)}</p>` : ''}<p>${E(r.description)}</p>${photos(r.photos)}${fitPill(r)}${r.total ? `<p>Нийт ${money(r.total)} · 50%: ${money(r.deposit)}</p>` : ''}${r.status === 'waiting_quote' ? form('aStock', field('Сэлбэгийн зөв нэр', 'part', { value: r.part }) + field('Үйлдэл', 'action', { options: [['quote', 'Үнэ баталж илгээх'], ['reject', 'Боломжгүй гэж хариулах']] }) + field('Нэгжийн үнэ (₮)', 'unit_price', { type: 'number' }) + field('Тайлбар', 'note'), 'Илгээх', { id: r.id }) : ''}${r.status === 'reserved' ? form('aStock', '<input type="hidden" name="action" value="issue">', 'Үлдэгдлийг авч олгосон', { id: r.id }) : ''}</div>`, 'Хүсэлт алга.'))
     },
     async 'a-emergency'() {
       const [items, eng] = await Promise.all([api('/admin/emergencies'), engineers()])
