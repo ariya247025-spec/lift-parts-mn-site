@@ -10,7 +10,7 @@ export async function overview({ env }) {
     (SELECT COUNT(*) FROM consults WHERE status='new') consults,
     (SELECT COUNT(*) FROM messages m WHERE from_staff=0 AND id=(SELECT MAX(id) FROM messages WHERE user_id=m.user_id)) chats,
     (SELECT COUNT(*) FROM contracts WHERE status='signed_uploaded') contracts,
-    (SELECT COUNT(*) FROM receipts WHERE status IN ('submitted','matched')) receipts`).first()
+    (SELECT COUNT(*) FROM receipts WHERE status IN ('submitted','matched'))+(SELECT COUNT(*) FROM ebarimts WHERE status NOT IN ('issued','demo')) receipts`).first()
 }
 export const adminLifts = ({ env }) => all(env.DB.prepare(`SELECT l.*,${cust} FROM lifts l JOIN users u ON u.id=l.user_id WHERE l.status IN ('pending','approved') ORDER BY l.status='approved', l.created_at DESC LIMIT 200`))
 export async function reviewLift({ env, user, params, body }) {
@@ -47,7 +47,7 @@ export async function phoneOrder({ env, user, body }) {
   const phone = normPhone(v.phone) || fail(422, 'Утасны дугаар буруу байна.', { phone: '8 оронтой дугаар оруулна уу.' })
   await env.DB.prepare('INSERT INTO users (id,phone,name,created_at) VALUES (?,?,?,?) ON CONFLICT(phone) DO UPDATE SET name=COALESCE(name,excluded.name)').bind(newId(), phone, v.name, now()).run()
   const target = await env.DB.prepare("SELECT * FROM users WHERE phone=? AND role='customer'").bind(phone).first() || fail(409, 'Энэ дугаар ажилтнаар бүртгэлтэй байна.')
-  const order = await createOrder({ env, user: target, body: { address: v.address, items: body.items } })
+  const order = await createOrder({ env, user: target, body: { address: v.address, items: body.items, receipt_org: body.receipt_org, receipt_regno: body.receipt_regno } })
   await audit(env, user, 'phone_order', order.id).run()
   return order
 }
@@ -196,7 +196,7 @@ export const getSettings = ({ env }) => settings(env)
 export async function saveSettings({ env, user, body }) {
   const v = validate(body, {
     emergency_deposit: { required: true, type: 'int', min: 180000, max: 1e8 }, consult_rate: { required: true, type: 'int', min: 1, max: 1e8 }, lift_bonus: { required: true, type: 'int', min: 1, max: 1e8 },
-    reward_enabled: { required: true, oneOf: ['0', '1'] }, reward_percent: { required: true, type: 'int', min: 1, max: 50 }, reward_threshold: { required: true, type: 'int', min: 0, max: 1e10 }, reward_max_use: { required: true, type: 'int', min: 1, max: 90 }, registry_target: { required: true, type: 'int', min: 1, max: 1e6 },
+    reward_enabled: { required: true, oneOf: ['0', '1'] }, reward_percent: { required: true, type: 'int', min: 1, max: 50 }, reward_threshold: { required: true, type: 'int', min: 0, max: 1e10 }, reward_max_use: { required: true, type: 'int', min: 1, max: 90 }, registry_target: { required: true, type: 'int', min: 1, max: 1e6 }, fixer_orgs: { required: true, type: 'int', min: 1, max: 1000 },
     contact_phone: { max: 20, pattern: /^[+\d\s-]{6,20}$/, message: 'Утасны дугаар буруу байна.' },
     consult_min_level: { required: true, oneOf: LEVELS }, consult_notice: { required: true, max: 1000 }, contract_required_fields: { required: true, max: 200, pattern: /^(name|phone|email|org|regno)(,\s*(name|phone|email|org|regno))*$/, message: 'name,phone,email,org,regno-оос таслалаар.' }, contract_template: { required: true, max: 50000 }
   })

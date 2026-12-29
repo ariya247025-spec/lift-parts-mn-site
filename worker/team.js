@@ -1,5 +1,6 @@
 // Байрны баг. Апп хүний мэргэжлийг баталж чадахгүй тул үүргээр ялгахгүй: СӨХ хэнийг нэмснийг л мэднэ.
 // Бүх гишүүн дуудлага, сэлбэгийн хүсэлт илгээж, үнэ харж, таарахыг баталж болно; хэн хийснийг нэр, утсаар нь хадгална. Төлбөрийг СӨХ хийнэ.
+import { known } from './orgs.js'
 import { catalogName } from './customer.js'
 import { fail, mustChange, newId, normPhone, now, ownFiles, rateLimit, validate } from './lib.js'
 
@@ -74,8 +75,9 @@ export async function requestPart({ env, user, body }) {
   v.photos ||= []; v.part = await catalogName(env, v.product_id) || v.part
   const m = await member(env, user, v.lift_id), id = newId()
   await ownFiles(env, user, v.photos, true)
+  const [org] = await known(env, await env.DB.prepare('SELECT id,org,regno FROM users WHERE id=?').bind(m.owner).first())
   await env.DB.batch([
-    env.DB.prepare('INSERT INTO stock_requests (id,user_id,part,description,qty,photos,lift_id,requested_by,created_at) VALUES (?,?,?,?,?,?,?,?,?)').bind(id, m.owner, v.part || 'Нэр тодорхойгүй сэлбэг', v.description || '', v.qty || 1, JSON.stringify(v.photos), v.lift_id, m.label, now()),
+    env.DB.prepare('INSERT INTO stock_requests (id,user_id,part,description,qty,photos,lift_id,requested_by,created_at,receipt_regno,receipt_org) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(id, m.owner, v.part || 'Нэр тодорхойгүй сэлбэг', v.description || '', v.qty || 1, JSON.stringify(v.photos), v.lift_id, m.label, now(), org?.regno ?? null, org?.org ?? null),
     share(env, user, m.owner, v.photos)
   ])
   return { id }

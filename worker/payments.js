@@ -1,5 +1,6 @@
-import { fail, hasQpay, isDemo, newId, now } from './lib.js'
+import { audit, fail, hasQpay, isDemo, mustChange, newId, now, validate } from './lib.js'
 
+const all = async stmt => (await stmt.all()).results
 // Төлбөрийн дүнг үргэлж серверийн өгөгдлөөс тооцно; браузераас дүн авахгүй.
 const SOURCES = {
   order: "SELECT total AS amount FROM orders WHERE id=? AND user_id=? AND status='awaiting_payment'",
@@ -61,13 +62,51 @@ export async function startPayment({ env, user, body }) {
 // Нэг гүйлгээнд багцалсан тул төлбөр ба захиалгын төлөв үргэлж хамт өөрчлөгдөнө. Давтан дуудахад аюулгүй.
 const settle = (env, p) => env.DB.batch([
   env.DB.prepare("UPDATE payments SET status='paid', paid_at=? WHERE id=? AND status='pending'").bind(now(), p.id),
-  env.DB.prepare(SETTLE[p.kind]).bind(p.ref_id)
+  env.DB.prepare(SETTLE[p.kind]).bind(p.ref_id),
+  env.DB.prepare(`INSERT INTO ebarimts (payment_id,user_id,kind,ref_id,regno,org,amount,status,created_at)
+    SELECT p.id,p.user_id,p.kind,p.ref_id,r.receipt_regno,r.receipt_org,p.amount,CASE p.provider WHEN 'demo' THEN 'demo' ELSE 'waiting' END,?2 FROM payments p
+    JOIN (SELECT 'order' kind,id,receipt_regno,receipt_org FROM orders UNION ALL SELECT 'stock',id,receipt_regno,receipt_org FROM stock_requests) r ON r.kind=p.kind AND r.id=p.ref_id
+    WHERE p.id=?1 AND p.status='paid' AND r.receipt_regno IS NOT NULL ON CONFLICT(payment_id) DO NOTHING`).bind(p.id, now())
 ])
+
+// ---- eBarimt: РД-тэй төлбөр орж ирмэгц QPay-ээр шууд олгоно.
+// QPAY_EBARIMT_ORG_TYPE (байгууллагын хүлээн авагчийн код) тохируулаагүй бол илгээхгүй, админ гараар олгоно. Баримт хэзээ ч зохиохгүй.
+async function issueBarimt(env, id) {
+  if (!hasQpay(env) || !env.QPAY_EBARIMT_ORG_TYPE) return
+  const claim = await env.DB.prepare("UPDATE ebarimts SET status='sending',error=NULL,updated_at=?2 WHERE payment_id=?1 AND status='waiting' AND qpay_payment_id IS NOT NULL").bind(id, now()).run()
+  if (!claim.meta.changes) return
+  const b = await env.DB.prepare('SELECT * FROM ebarimts WHERE payment_id=?').bind(id).first()
+  try {
+    const r = await qpay(env, '/v2/ebarimt_v3/create', { payment_id: b.qpay_payment_id, ebarimt_receiver_type: env.QPAY_EBARIMT_ORG_TYPE, ebarimt_receiver: b.regno })
+    if (!r?.ebarimt_receipt_id && !r?.ebarimt_qr_data) throw new Error('QPay баримтын дугаар буцаасангүй')
+    await env.DB.prepare("UPDATE ebarimts SET status='issued',ddtd=?2,qr=?3,updated_at=?4 WHERE payment_id=?1").bind(id, r.ebarimt_receipt_id || null, r.ebarimt_qr_data || null, now()).run()
+  } catch (e) {
+    console.error('eBarimt', id, e.message)
+    await env.DB.prepare("UPDATE ebarimts SET status='failed',error=?2,updated_at=?3 WHERE payment_id=?1 AND status='sending'").bind(id, String(e.message).slice(0, 200), now()).run()
+  }
+}
+export const listBarimts = ({ env, user }) => all(env.DB.prepare('SELECT kind,ref_id,regno,org,amount,status,ddtd,qr,created_at FROM ebarimts WHERE user_id=? ORDER BY created_at DESC LIMIT 200').bind(user.id))
+export const adminBarimts = async ({ env }) => ({ auto: hasQpay(env) && !!env.QPAY_EBARIMT_ORG_TYPE, items: await all(env.DB.prepare("SELECT b.*,u.name customer,u.phone FROM ebarimts b JOIN users u ON u.id=b.user_id ORDER BY b.status IN ('issued','demo'),b.created_at DESC LIMIT 200")) })
+export async function reviewBarimt({ env, user, params, body }) {
+  const v = validate(body, { action: { required: true, oneOf: ['issue', 'retry'] }, ddtd: { max: 60, required: body.action === 'issue', pattern: /^\d{10,40}$/, message: 'eBarimt системээс гарсан ДДТД дугаарыг оруулна уу.' } }), id = params[0]
+  if (v.action === 'issue') await mustChange(env.DB.prepare("UPDATE ebarimts SET status='issued',ddtd=?2,error=NULL,updated_at=?3 WHERE payment_id=?1 AND status IN ('waiting','failed','sending')").bind(id, v.ddtd, now()))
+  else {
+    if (!hasQpay(env) || !env.QPAY_EBARIMT_ORG_TYPE) fail(409, 'QPay-ийн eBarimt тохируулаагүй байна.')
+    await mustChange(env.DB.prepare("UPDATE ebarimts SET status='waiting' WHERE payment_id=? AND status IN ('failed','waiting') AND qpay_payment_id IS NOT NULL").bind(id)); await issueBarimt(env, id)
+  }
+  await audit(env, user, 'ebarimt_' + v.action, id).run()
+  return { ok: true }
+}
 
 async function verifyQpay(env, p) {
   if (p.status === 'paid' || p.provider !== 'qpay' || !p.invoice_id) return p
   const r = await qpay(env, '/v2/payment/check', { object_type: 'INVOICE', object_id: p.invoice_id, offset: { page_number: 1, page_limit: 100 } })
-  if (Number(r.paid_amount || 0) >= p.amount) { await settle(env, p); return get(env, p.id) }
+  if (Number(r.paid_amount || 0) >= p.amount) {
+    await settle(env, p)
+    const row = r.rows?.find(x => x.payment_id && (!x.payment_status || x.payment_status === 'PAID') && Number(x.payment_amount) >= p.amount)
+    if (row) { await env.DB.prepare("UPDATE ebarimts SET qpay_payment_id=? WHERE payment_id=? AND status='waiting'").bind(String(row.payment_id), p.id).run(); await issueBarimt(env, p.id) }
+    return get(env, p.id)
+  }
   return p
 }
 // Цуцлахын өмнө нэхэмжлэлийг хаана: дараа нь төлөгдөж мөнгө гацахаас сэргийлнэ.

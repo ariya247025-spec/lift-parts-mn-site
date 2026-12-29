@@ -237,6 +237,28 @@ test('бонусыг үнийн саналаас хасах, буцаах', asyn
   await use(cust, '1'); assert.equal((await payFor('stock', s.id)).amount, 80001)
   assert.equal((await use(cust, '0')).status, 409); assert.equal(await bal(), start - 40000)
 })
+test('баримтаар СӨХ-тэй холбох', async () => {
+  const a = client(), b = client(); await a.login('99886611'); await b.login('99886622')
+  const buy = (c, extra) => c('POST', '/orders', { address: 'x', items: [{ id: 'demo-4', qty: 1 }], ...extra }), A = { receipt_org: 'Нарны СӨХ', receipt_regno: '7001122' }
+  assert.equal((await buy(a, { receipt_org: 'x' })).status, 422); assert.equal((await buy(a, { receipt_org: 'x', receipt_regno: '12' })).status, 422)
+  const pay = async (c, kind, id) => { const p = await c.ok('POST', '/payments', { kind, ref_id: id }); await c.ok('POST', `/payments/${p.id}/demo`, {}) }
+  const o = (await buy(a, A)).data; assert.deepEqual((await a.ok('GET', '/orgs')).linked, []) // төлөөгүй бол холбохгүй
+  await pay(a, 'order', o.id); await pay(b, 'order', (await buy(b, A)).data.id)
+  assert.equal((await a.ok('GET', '/orgs')).linked[0].regno, '7001122')
+  const s = await a.ok('POST', '/stock', { photos: [await a.file()] }); let row = (await a.ok('GET', '/stock'))[0]; assert.equal(row.receipt_org, 'Нарны СӨХ') // сүүлд ашигласан
+  assert.equal((await b('POST', `/stock/${s.id}/receipt`, A)).status, 409)
+  await a.ok('POST', `/stock/${s.id}/receipt`, { receipt_org: 'Сарны СӨХ', receipt_regno: '7003344' })
+  await admin.ok('POST', '/admin/stock/' + s.id, { action: 'quote', unit_price: 5000 }); await pay(a, 'stock', s.id)
+  assert.equal((await a('POST', `/stock/${s.id}/receipt`, A)).status, 409)
+  const slips = await a.ok('GET', '/ebarimts'); assert.deepEqual(slips.map(x => [x.regno, x.status, x.ddtd]).sort(), [['7001122', 'demo', null], ['7003344', 'demo', null]]) // демод бодит баримт зохиохгүй
+  const { orgs: list, fixers } = await admin.ok('GET', '/admin/orgs'), sun = list.find(x => x.regno === '7001122'); assert.equal(sun.amount, 120000); assert.equal(sun.buyers.length, 2)
+  assert.equal(list.find(x => x.regno === '7003344').buyers[0].phone, '99886611')
+  assert.deepEqual(fixers, [])
+  // 5 газар хүртэл энгийн, 6 дахь дээрээ хувиараа засварчин. РД-г нэргүй бичиж болно.
+  const reg = async i => pay(a, 'order', (await buy(a, { receipt_regno: '700900' + i })).data.id); await Promise.all([1, 2, 3].map(reg)); assert.deepEqual((await admin.ok('GET', '/admin/orgs')).fixers, [])
+  await reg(4); const six = (await admin.ok('GET', '/admin/orgs')).fixers; assert.deepEqual(six.map(x => [x.phone, x.orgs]), [['99886611', 6]]); assert.equal((await a('GET', '/admin/ebarimts')).status, 403)
+  assert.equal((await a('GET', '/admin/orgs')).status, 403); assert.deepEqual(await b.ok('GET', '/work'), []); assert.equal((await b.ok('GET', '/orders')).length, 1)
+})
 test('хуучин API хэвээр', async () => {
   const photo = 'data:image/png;base64,' + PNG.toString('base64'), g = client()
   const r = await g('POST', '/reserves', { customer: 'Хуучин', phone: '99', lift: 'L', part: 'Ролик', qty: 1, photos: [photo, photo, photo] })

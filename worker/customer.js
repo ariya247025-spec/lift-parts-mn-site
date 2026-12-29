@@ -1,3 +1,4 @@
+import { known, receiptOf } from './orgs.js'
 import { teamFile } from './team.js'
 import { TYPES } from './registry.js'
 import { closeInvoice } from './payments.js'
@@ -130,6 +131,7 @@ export async function rewards({ env, user }) {
 const usable = (r, sum) => Math.max(0, Math.min(r.balance, Math.floor(sum * r.max_use / 100)))
 export async function createOrder({ env, user, body }) {
   const { address, lift_id, use_bonus } = validate(body, { address: { required: true, max: 300 }, lift_id: {}, use_bonus: { oneOf: ['1', '0'] } })
+  const [regno, org] = receiptOf(body)
   await ownLift(env, user, lift_id)
   const items = body.items
   if (!Array.isArray(items) || !items.length || items.length > 50 || items.some(i => typeof i?.id !== 'string' || !Number.isInteger(i.qty) || i.qty < 1 || i.qty > 999)) fail(422, 'Сагс хоосон эсвэл буруу байна.')
@@ -143,7 +145,7 @@ export async function createOrder({ env, user, body }) {
   // Бонусыг захиалгатай нэг гүйлгээнд хасна: үлдэгдэл хүрэхгүй бол захиалга ч үүсэхгүй.
   const spend = 'spend:' + id, done = await env.DB.batch([
     env.DB.prepare('INSERT INTO bonuses (id,user_id,reason,amount,created_at) SELECT ?1,?2,?3,-?4,?5 WHERE ?4>0 AND (SELECT COALESCE(SUM(amount),0) FROM bonuses WHERE user_id=?2)>=?4').bind(newId(), user.id, spend, discount, now()),
-    env.DB.prepare('INSERT INTO orders (id,user_id,total,discount,lift_id,address,created_at) SELECT ?1,?2,?3,?4,?5,?6,?7 WHERE ?4=0 OR EXISTS (SELECT 1 FROM bonuses WHERE user_id=?2 AND reason=?8)').bind(id, user.id, sum - discount, discount, lift_id, address, now(), spend),
+    env.DB.prepare('INSERT INTO orders (id,user_id,total,discount,lift_id,address,created_at,receipt_regno,receipt_org) SELECT ?1,?2,?3,?4,?5,?6,?7,?9,?10 WHERE ?4=0 OR EXISTS (SELECT 1 FROM bonuses WHERE user_id=?2 AND reason=?8)').bind(id, user.id, sum - discount, discount, lift_id, address, now(), spend, regno, org),
     ...rows.map(r => env.DB.prepare('INSERT INTO order_items (order_id,product_id,name,price,qty) SELECT ?1,?2,?3,?4,?5 WHERE EXISTS (SELECT 1 FROM orders WHERE id=?1)').bind(id, r.id, r.name, r.price, r.qty))
   ])
   if (!done[1].meta.changes) fail(409, 'Бонусын үлдэгдэл өөрчлөгдсөн байна. Дахин оролдоно уу.')
@@ -176,8 +178,8 @@ export async function createStock({ env, user, body }) {
   v.photos ||= []; v.part = await catalogName(env, v.product_id) || v.part
   await ownLift(env, user, v.lift_id)
   await ownFiles(env, user, v.photos, true)
-  const id = newId()
-  await env.DB.prepare('INSERT INTO stock_requests (id,user_id,part,description,qty,photos,lift_id,created_at) VALUES (?,?,?,?,?,?,?,?)').bind(id, user.id, v.part || 'Нэр тодорхойгүй сэлбэг', v.description || '', v.qty || 1, JSON.stringify(v.photos), v.lift_id, now()).run()
+  const id = newId(), [org] = await known(env, user)
+  await env.DB.prepare('INSERT INTO stock_requests (id,user_id,part,description,qty,photos,lift_id,created_at,receipt_regno,receipt_org) VALUES (?,?,?,?,?,?,?,?,?,?)').bind(id, user.id, v.part || 'Нэр тодорхойгүй сэлбэг', v.description || '', v.qty || 1, JSON.stringify(v.photos), v.lift_id, now(), org?.regno ?? null, org?.org ?? null).run()
   return { id }
 }
 export const listStock = async ({ env, user }) =>

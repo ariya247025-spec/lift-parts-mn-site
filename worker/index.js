@@ -1,10 +1,11 @@
 import { fail, hasQpay, hasSms, HttpError, isDemo, json, now, settings } from './lib.js'
 import { currentUser, login, logout, requestOtp } from './auth.js'
-import { checkPayment, demoPay, qpayCallback, startPayment } from './payments.js'
+import { adminBarimts, checkPayment, demoPay, listBarimts, qpayCallback, reviewBarimt, startPayment } from './payments.js'
 import { legacy } from './legacy.js'
 import * as c from './customer.js'
 import * as s from './staff.js'
 import { research, track } from './research.js'
+import * as o from './orgs.js'
 import * as t from './team.js'
 import * as g from './registry.js'
 
@@ -30,7 +31,7 @@ const routes = [
   ['PUT', '/api/profile', C, c.saveProfile],
   ['GET', '/api/lifts', C, c.listLifts], ['POST', '/api/lifts', C, c.createLift], ['PUT', '/api/lifts/:id', C, c.updateLift], ['POST', '/api/lifts/:id/submit', C, c.submitLift],
   ['GET', '/api/orders', C, c.listOrders], ['POST', '/api/orders', C, c.createOrder], ['POST', '/api/orders/:id/cancel', C, c.cancelOrder], ['GET', '/api/rewards', C, c.rewards],
-  ['GET', '/api/stock', C, c.listStock], ['POST', '/api/stock', C, c.createStock], ['POST', '/api/stock/:id/bonus', C, c.stockBonus],
+  ['GET', '/api/stock', C, c.listStock], ['POST', '/api/stock', C, c.createStock], ['POST', '/api/stock/:id/bonus', C, c.stockBonus], ['POST', '/api/stock/:id/receipt', C, o.stockReceipt], ['GET', '/api/orgs', C, o.myOrgs], ['GET', '/api/ebarimts', C, listBarimts], ['GET', '/api/admin/ebarimts', A, adminBarimts], ['POST', '/api/admin/ebarimts/:id', A, reviewBarimt], ['GET', '/api/admin/orgs', A, o.adminOrgs],
   ['GET', '/api/team', C, t.getTeam], ['POST', '/api/team', C, t.addMember], ['POST', '/api/team/:id/remove', C, t.removeMember], ['POST', '/api/team/:id/rescue', C, t.setRescue], ['PUT', '/api/service', C, t.saveService],
   ['GET', '/api/work', C, t.work], ['POST', '/api/work/reports', C, t.report], ['POST', '/api/work/reports/:id/close', C, t.closeReport], ['POST', '/api/work/parts', C, t.requestPart], ['POST', '/api/work/parts/:id/fit', C, t.confirmFit],
   ['GET', '/api/emergencies', C, c.listEmergencies], ['POST', '/api/emergencies', C, c.createEmergency], ['POST', '/api/emergencies/:id/rate', C, c.rateEmergency],

@@ -4,13 +4,14 @@ import base from '../drizzle/0000_reserve_requests.sql'
 import portal from '../drizzle/0001_customer_portal.sql'
 import registrySql from '../drizzle/0002_registry_rewards.sql'
 import approxSql from '../drizzle/0005_approx_price.sql'
+import receiptSql from '../drizzle/0007_receipt_org.sql'
 import stockBonusSql from '../drizzle/0006_stock_bonus.sql'
 import teamSql from '../drizzle/0004_building_team.sql'
 import eventsSql from '../drizzle/0003_research_events.sql'
 import seed from '../seed/demo.sql'
 
 const SQL = await window.initSqlJs(), raw = new SQL.Database()
-for (const s of [base, portal, registrySql, eventsSql, teamSql, approxSql, stockBonusSql, seed]) raw.exec(s)
+for (const s of [base, portal, registrySql, eventsSql, teamSql, approxSql, stockBonusSql, receiptSql, seed]) raw.exec(s)
 const statement = (sql, args = []) => ({
   bind: (...a) => statement(sql, a),
   exec() {
@@ -69,7 +70,7 @@ const one = await lift('1-р орц, 1-р лифт'), two = await lift('2-р о�
 for (const l of [one, two]) await as(C, 'POST', `/lifts/${l.id}/submit`, {})
 await as(A, 'POST', '/admin/lifts/' + one.id, { approve: 'yes' })
 const pay = async (kind, ref_id) => as(C, 'POST', `/payments/${(await as(C, 'POST', '/payments', { kind, ref_id })).id}/demo`, {})
-const buy = (id, qty) => as(C, 'POST', '/orders', { address: 'СБД, 8-р хороо, 12-р байр', items: [{ id, qty }] })
+const buy = (id, qty) => as(C, 'POST', '/orders', { address: 'СБД, 8-р хороо, 12-р байр', items: [{ id, qty }], receipt_org: 'Жишээ СӨХ', receipt_regno: '1234567' })
 const paid = await buy('demo-4', 2); await pay('order', paid.id); await as(A, 'POST', '/admin/orders/' + paid.id, { status: 'shipping', delivery_note: 'Өнөөдөр 18:00 цагаас өмнө хүргэнэ.' })
 await buy('demo-3', 1)
 await as(C, 'POST', '/stock', { part: 'Хаалганы мотор', description: 'Хуучин мотор дуу чимээтэй болсон', qty: 1, photos: [await photo(C)] })
