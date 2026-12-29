@@ -15,7 +15,7 @@ export async function me({ env, user }) {
     (SELECT COALESCE(SUM(amount),0) FROM bonuses WHERE user_id=?1) bonus,
     EXISTS (SELECT 1 FROM contracts WHERE user_id=?1 AND status='valid') contracted,
     (SELECT COUNT(*) FROM team WHERE phone=(SELECT phone FROM users WHERE id=?1)) works,
-    (SELECT phone FROM team WHERE owner_id=?1 AND role='attendant' ORDER BY created_at LIMIT 1) attendant,
+    (SELECT phone FROM team WHERE owner_id=?1 AND rescue=1 LIMIT 1) rescue,
     (SELECT COUNT(*) FROM orders WHERE user_id=?1 AND status IN ('awaiting_payment','preparing','shipping')) +
     (SELECT COUNT(*) FROM emergencies WHERE user_id=?1 AND status NOT IN ('closed','cancelled')) +
     (SELECT COUNT(*) FROM consults WHERE user_id=?1 AND status NOT IN ('done','cancelled')) +
@@ -126,6 +126,8 @@ export async function rewards({ env, user }) {
   const history = await all(env.DB.prepare('SELECT reason,amount,created_at FROM bonuses WHERE user_id=? ORDER BY created_at DESC LIMIT 50').bind(user.id))
   return { ...r, enabled: s.reward_enabled === '1', percent: Number(s.reward_percent), threshold: Number(s.reward_threshold), max_use: Number(s.reward_max_use), history }
 }
+// Бонус зарцуулах нь урамшуулал олгох тохиргооноос хамаарахгүй: олгосон бонус үргэлж хүчинтэй.
+const usable = (r, sum) => Math.max(0, Math.min(r.balance, Math.floor(sum * r.max_use / 100)))
 export async function createOrder({ env, user, body }) {
   const { address, lift_id, use_bonus } = validate(body, { address: { required: true, max: 300 }, lift_id: {}, use_bonus: { oneOf: ['1', '0'] } })
   await ownLift(env, user, lift_id)
@@ -137,7 +139,7 @@ export async function createOrder({ env, user, body }) {
   if (found.length !== ids.length) fail(409, 'Зарим бараа байхгүй эсвэл үнийн санал шаардлагатай болсон байна.')
   const id = newId(), rows = found.map(p => ({ ...p, qty: items.find(i => i.id === p.id).qty })), sum = rows.reduce((s, r) => s + r.price * r.qty, 0)
   let discount = 0
-  if (use_bonus === '1') { const r = await rewards({ env, user }); if (r.enabled) discount = Math.max(0, Math.min(r.balance, Math.floor(sum * r.max_use / 100))) }
+  if (use_bonus === '1') discount = usable(await rewards({ env, user }), sum)
   // Бонусыг захиалгатай нэг гүйлгээнд хасна: үлдэгдэл хүрэхгүй бол захиалга ч үүсэхгүй.
   const spend = 'spend:' + id, done = await env.DB.batch([
     env.DB.prepare('INSERT INTO bonuses (id,user_id,reason,amount,created_at) SELECT ?1,?2,?3,-?4,?5 WHERE ?4>0 AND (SELECT COALESCE(SUM(amount),0) FROM bonuses WHERE user_id=?2)>=?4').bind(newId(), user.id, spend, discount, now()),
@@ -180,6 +182,26 @@ export async function createStock({ env, user, body }) {
 }
 export const listStock = async ({ env, user }) =>
   (await all(env.DB.prepare('SELECT * FROM stock_requests WHERE user_id=? ORDER BY created_at DESC LIMIT 100').bind(user.id))).map(r => ({ ...r, photos: JSON.parse(r.photos) }))
+
+// Үнэ нь гарсан сэлбэгээс бонус хасах / буцаах. Төлбөр эхэлсэн бол нэхэмжлэлийг эхлээд хаана.
+export async function stockBonus({ env, user, params, body }) {
+  const { use } = validate(body, { use: { required: true, oneOf: ['1', '0'] } }), id = params[0], reason = 'spend:' + id
+  const s = await env.DB.prepare("SELECT total,discount FROM stock_requests WHERE id=? AND user_id=? AND status='quoted'").bind(id, user.id).first() || fail(409, 'Энэ хүсэлтэд бонус ашиглах боломжгүй.')
+  if (use === '1' ? s.discount : !s.discount) return { ok: true, discount: s.discount }
+  const d = use === '1' ? usable(await rewards({ env, user }), s.total) : 0
+  if (use === '1' && !d) fail(409, 'Ашиглах бонус алга.')
+  await closeInvoice(env, 'stock', id)
+  const free = "EXISTS (SELECT 1 FROM stock_requests WHERE id=?1 AND user_id=?2 AND status='quoted' AND total=?4) AND NOT EXISTS (SELECT 1 FROM payments WHERE kind='stock' AND ref_id=?1)"
+  const done = await env.DB.batch(use === '1' ? [
+    env.DB.prepare(`INSERT INTO bonuses (id,user_id,reason,amount,created_at) SELECT ?5,?2,?3,-?6,?7 WHERE (SELECT COALESCE(SUM(amount),0) FROM bonuses WHERE user_id=?2)>=?6 AND ${free}`).bind(id, user.id, reason, s.total, newId(), d, now()),
+    env.DB.prepare("UPDATE stock_requests SET discount=?1,total=total-?1,deposit=(total-?1+1)/2 WHERE id=?2 AND status='quoted' AND discount=0 AND EXISTS (SELECT 1 FROM bonuses WHERE user_id=?3 AND reason=?4)").bind(d, id, user.id, reason)
+  ] : [
+    env.DB.prepare(`DELETE FROM bonuses WHERE user_id=?2 AND reason=?3 AND ${free}`).bind(id, user.id, reason, s.total),
+    env.DB.prepare("UPDATE stock_requests SET total=total+discount,deposit=(total+discount+1)/2,discount=0 WHERE id=?1 AND status='quoted' AND discount>0 AND NOT EXISTS (SELECT 1 FROM bonuses WHERE user_id=?2 AND reason=?3)").bind(id, user.id, reason)
+  ])
+  if (!done[1].meta.changes) fail(409, 'Төлөв өөрчлөгдсөн байна. Хуудсаа шинэчилнэ үү.')
+  return { ok: true, discount: d }
+}
 
 // ---- Алдааны код: зөвхөн админы баталгаажуулсан сангаас.
 export async function diagnosis({ env, url }) {

@@ -1,11 +1,11 @@
--- Байрны баг: СӨХ (эзэмшигч) лифтчин, гэрээт ХХК-ийн инженер, механикаа утсаар нь нэмнэ. Зөвхөн нэмэлт өөрчлөлт.
+-- Байрны баг: лифт бүртгэсэн хүн (СӨХ) багийнхнаа утсаар нь нэмнэ. rescue=1: хүн гацвал залгах хүн. Зөвхөн нэмэлт өөрчлөлт.
 ALTER TABLE users ADD COLUMN service_org TEXT;
 --> statement-breakpoint
 ALTER TABLE users ADD COLUMN service_phone TEXT;
 --> statement-breakpoint
 CREATE TABLE team (
   id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES users(id), phone TEXT NOT NULL, name TEXT NOT NULL,
-  role TEXT NOT NULL CHECK (role IN ('attendant','engineer','mechanic')), created_at INTEGER NOT NULL, UNIQUE (owner_id, phone)
+  rescue INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, UNIQUE (owner_id, phone)
 );
 --> statement-breakpoint
 CREATE INDEX team_phone ON team(phone);

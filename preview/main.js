@@ -4,12 +4,13 @@ import base from '../drizzle/0000_reserve_requests.sql'
 import portal from '../drizzle/0001_customer_portal.sql'
 import registrySql from '../drizzle/0002_registry_rewards.sql'
 import approxSql from '../drizzle/0005_approx_price.sql'
+import stockBonusSql from '../drizzle/0006_stock_bonus.sql'
 import teamSql from '../drizzle/0004_building_team.sql'
 import eventsSql from '../drizzle/0003_research_events.sql'
 import seed from '../seed/demo.sql'
 
 const SQL = await window.initSqlJs(), raw = new SQL.Database()
-for (const s of [base, portal, registrySql, eventsSql, teamSql, approxSql, seed]) raw.exec(s)
+for (const s of [base, portal, registrySql, eventsSql, teamSql, approxSql, stockBonusSql, seed]) raw.exec(s)
 const statement = (sql, args = []) => ({
   bind: (...a) => statement(sql, a),
   exec() {
@@ -76,12 +77,12 @@ const em = await as(C, 'POST', '/emergencies', { brand: 'Monarch', code: '', des
 await pay('emergency', em.id); await as(A, 'POST', '/admin/emergencies/' + em.id, { action: 'confirm' })
 await as(A, 'POST', '/admin/emergencies/' + em.id, { action: 'assign', engineer_id: (await as(G, 'GET', '/me')).user.id })
 raw.exec("UPDATE products SET approx=1 WHERE id IN ('demo-1','demo-5')")
-// Байрны баг: лифтчин, механик
+// Байрны баг
 await as(C, 'PUT', '/service', { service_org: 'Жишээ Лифт Сервис ХХК', service_phone: '99000011' })
-await as(C, 'POST', '/team', { name: 'Бат', phone: '99112244', role: 'attendant' }); await as(C, 'POST', '/team', { name: 'Дорж', phone: '99112255', role: 'mechanic' })
-users.attendant = await signIn('99112244'); users.mechanic = await signIn('99112255')
-await as(users.attendant, 'POST', '/work/reports', { lift_id: one.id, description: '5-р давхарт зогссон, хаалга хаагдахгүй', code: 'E31', photos: [await photo(users.attendant)] })
-const wish = await as(users.mechanic, 'POST', '/work/parts', { lift_id: one.id, part: 'Хаалганы ролик', qty: 2, photos: [await photo(users.mechanic)] })
+await as(C, 'POST', '/team', { name: 'Бат', phone: '99112244', rescue: '1' }); await as(C, 'POST', '/team', { name: 'Дорж', phone: '99112255' })
+users.member = await signIn('99112244'); const mate = await signIn('99112255')
+await as(users.member, 'POST', '/work/reports', { lift_id: one.id, description: '5-р давхарт зогссон, хаалга хаагдахгүй', code: 'E31', photos: [await photo(users.member)] })
+const wish = await as(mate, 'POST', '/work/parts', { lift_id: one.id, part: 'Хаалганы ролик', qty: 2, photos: [await photo(mate)] })
 await as(A, 'POST', '/admin/stock/' + wish.id, { action: 'quote', unit_price: 60000, note: 'Маргааш хүргэнэ.' })
 // Гэрээт харилцагч: лифт, гэрээг админ баталсан
 const K = users.contracted = await signIn('99223344'), k = await photo(K)

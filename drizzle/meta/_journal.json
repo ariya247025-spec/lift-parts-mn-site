@@ -43,6 +43,13 @@
       "when": 1798509500000,
       "tag": "0005_approx_price",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798510500000,
+      "tag": "0006_stock_bonus",
+      "breakpoints": true
     }
   ]
 }
