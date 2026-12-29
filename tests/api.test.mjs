@@ -275,10 +275,11 @@ test('мастер хайх: нээлттэй бүртгэл, залгах жа�
   let r = await admin.ok('GET', '/admin/masters'); const m = r.items.find(x => x.phone === '99771122')
   assert.deepEqual([m.name, m.source, m.status], ['Засварчин', 'facebook', 'new']); assert.equal(r.items.find(x => x.phone === '99771133').source, 'site')
   assert.ok(r.likely.some(x => x.phone === '99886611' && x.orgs === 6)); assert.ok(!r.likely.some(x => x.phone === '99886622'))
+  const cand = r.likely.find(x => x.phone === '99886611'); assert.deepEqual([cand.strong, cand.org_list.length, cand.total, cand.id], [true, 6, 305000, undefined]); assert.ok(cand.parts.length >= 1); assert.equal((await admin.ok('GET', '/admin/overview')).masters_found, 1)
   await admin.ok('POST', '/admin/masters', { name: 'Б', phone: '99886611' }); assert.equal((await admin('POST', '/admin/masters', { name: 'Б', phone: '99886611' })).status, 409)
   await admin.ok('POST', '/admin/masters/' + m.id, { status: 'interested', note: 'Маргааш уулзана' }); assert.equal((await cust('POST', `/admin/masters/${m.id}/remove`, {})).status, 403)
   // Санал: зөвхөн тухайн хүнд харагдана, зөвшөөрөхөд туршилт эхэлнэ.
-  const F = client(); await F.login('99886622'); await admin.ok('POST', '/admin/masters', { name: 'Ф', phone: '99886622', offer: '1' })
+  const F = client(); await F.login('99886622'); await admin.ok('POST', '/admin/masters', { name: 'Ф', phone: '99886622', decision: 'offer' })
   assert.equal((await F.ok('GET', '/me')).stats.master.offer, true); assert.equal((await cust.ok('GET', '/me')).stats.master, null); assert.equal((await cust('POST', '/master/answer', { answer: 'yes' })).status, 409)
   await F.ok('POST', '/master/answer', { answer: 'yes' }); assert.equal((await F('POST', '/master/answer', { answer: 'no' })).status, 409); assert.equal((await admin.ok('GET', '/admin/masters')).items.find(x => x.phone === '99886622').status, 'trial')
   // Туршилт: зөвхөн эхэлснээс хойшхи борлуулалт тоологдоно, зөвхөн админд харагдана.

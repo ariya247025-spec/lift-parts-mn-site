@@ -83,6 +83,8 @@ for (const [name, phone, mode, years, brands, area, source] of [['Жишээ Б�
 // Байрны баг
 await as(C, 'PUT', '/service', { service_org: 'Жишээ Лифт Сервис ХХК', service_phone: '99000011' })
 await as(C, 'POST', '/team', { name: 'Бат', phone: '99112244', rescue: '1' }); await as(C, 'POST', '/team', { name: 'Дорж', phone: '99112255' })
+const fixer = await signIn('99110004'); await as(fixer, 'PUT', '/profile', { ctype: 'individual', name: 'Жишээ Сүхээ' })
+for (let i = 1; i <= 6; i++) { const o = await as(fixer, 'POST', '/orders', { address: 'Жишээ хаяг', items: [{ id: i % 2 ? 'demo-4' : 'demo-2', qty: 1 }], receipt_regno: '800000' + i, receipt_org: `Жишээ СӨХ ${i}` }), p = await as(fixer, 'POST', '/payments', { kind: 'order', ref_id: o.id }); await as(fixer, 'POST', `/payments/${p.id}/demo`, {}) }
 users.master = await signIn('99110003'); await as(A, 'POST', '/admin/masters/' + (await as(A, 'GET', '/admin/masters')).items.find(x => x.phone === '99110003').id, { status: 'offered' })
 users.member = await signIn('99112244'); const mate = await signIn('99112255')
 for (const [id, n] of [['demo-4', 2], ['demo-6', 1]]) { const mo = await as(mate, 'POST', '/orders', { address: 'Жишээ хаяг', items: [{ id, qty: n }] }).catch(() => null); if (mo?.id) { const mp = await as(mate, 'POST', '/payments', { kind: 'order', ref_id: mo.id }); await as(mate, 'POST', `/payments/${mp.id}/demo`, {}) } }
