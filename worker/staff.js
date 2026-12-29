@@ -58,7 +58,7 @@ export async function updateOrder({ env, user, params, body }) {
   const s = await settings(env), percent = Number(s.reward_percent), stmts = [env.DB.prepare("UPDATE orders SET status=?,delivery_note=? WHERE id=? AND status IN ('preparing','shipping')").bind(v.status, v.delivery_note, params[0])]
   // Урамшуулал хүргэгдсэн үед л, захиалга бүрт нэг удаа (UNIQUE user_id+reason).
   if (v.status === 'delivered' && s.reward_enabled === '1') stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO bonuses (id,user_id,reason,amount,created_at)
-    SELECT ?1,user_id,'order:'||id,total*?2/100,?3 FROM orders o WHERE id=?4 AND status='delivered' AND total*?2/100>0 AND (SELECT SUM(total) FROM orders WHERE user_id=o.user_id AND status='delivered')>=?5`).bind(newId(), percent, now(), params[0], Number(s.reward_threshold)))
+    SELECT ?1,user_id,'order:'||id,CAST(total*?2/100 AS INTEGER),?3 FROM orders o WHERE id=?4 AND status='delivered' AND total*?2/100>=1 AND (SELECT SUM(total) FROM orders WHERE user_id=o.user_id AND status='delivered')>=?5`).bind(newId(), percent, now(), params[0], Number(s.reward_threshold)))
   if (v.status === 'cancelled') stmts.push(refundBonus(env, params[0]))
   const [r] = await env.DB.batch(stmts)
   if (!r.meta.changes) fail(409, 'Төлөв өөрчлөгдсөн байна. Хуудсаа шинэчилнэ үү.')
